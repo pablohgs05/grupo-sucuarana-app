@@ -50,6 +50,8 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Fixado: o stable 3.50 quebrou o analyze (material.dart depreciado) e exige AGP 9.1.1.
+          flutter-version: 3.47.9
           cache: true
 
       - name: Install dependencies
