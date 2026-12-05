@@ -36,7 +36,7 @@ class ReportReviewPage extends StatelessWidget {
         rows: [
           _row('Título', report.identification.title),
           _row('Data', _date(report.identification.date)),
-          _row('Responsável', report.identification.coordinator),
+          _row('Responsável pelo relatório', report.identification.coordinator),
           _row('Cargo/função', report.identification.coordinatorRole),
         ],
       ),

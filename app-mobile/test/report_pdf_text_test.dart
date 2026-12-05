@@ -2,19 +2,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:grupo_sucuarana_app/pdf/report_pdf_text.dart';
 
 void main() {
-  test('preserva acentos e pontuação e remove emoji sem deixar códigos', () {
+  test('preserva pontuação, mantém sentido de status e remove emoji', () {
     const original =
         'Operação fictícia — localização • 13/10/2026 → encerramento ✅ 👽';
     final result = safePdfText(original);
 
     expect(result, contains('Operação fictícia — localização •'));
     expect(result, contains('13/10/2026 → encerramento'));
+    expect(result, contains('[OK]'));
     expect(result, isNot(contains('[U+')));
     expect(result, isNot(contains('👽')));
-    expect(result, isNot(contains('✅')));
-    expect(result, contains('—'));
-    expect(result, contains('•'));
-    expect(original, contains('—'));
+  });
+
+  test('emoji de teclado de celular não viram código', () {
+    for (final emoji in <String>[
+      '⭐',
+      '⏰',
+      '⌚',
+      '▶️',
+      'ℹ️',
+      '⁉️',
+      '1️⃣',
+      '🇧🇷',
+      '👍🏽',
+      '👨‍👩‍👧',
+      '①',
+    ]) {
+      final result = safePdfText('A $emoji B');
+      expect(result, isNot(contains('[U+')), reason: emoji);
+      expect(result.startsWith('A '), isTrue, reason: emoji);
+    }
+    expect(
+      safePdfText('❌ área 3 ⚠ hipotermia ✔'),
+      '[X] área 3 [ATENCAO] hipotermia [OK]',
+    );
+    expect(safePdfText('↖ norte'), ' ->  norte');
   });
 
   test('aspas curvas, reticências e quebras do Windows ficam legíveis', () {
@@ -24,7 +46,7 @@ void main() {
 
   test('converte caracteres desconhecidos sem apagá-los silenciosamente', () {
     expect(safePdfText('A ✓ B ↔ C'), 'A [OK] B ↔ C');
-    expect(safePdfText('①'), '[U+2460]');
+    expect(safePdfText('\u{10380}'), '[U+10380]');
     expect(safePdfText(''), '');
   });
 

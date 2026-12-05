@@ -111,27 +111,33 @@ Future<Uint8List> buildInstitutionalReportPdf(
         if (plan.attachments.isNotEmpty) pw.NewPage(),
         // Each photograph keeps its caption on the same page; two usually
         // share a page, like in the institutional model.
-        ...plan.attachments.asMap().entries.map((entry) {
+        ...plan.attachments.asMap().entries.expand((entry) {
           final attachment = entry.value;
           final caption = attachment.caption.trim().isEmpty
-              ? attachment.originalName
+              ? 'Registro fotográfico.'
               : attachment.caption.trim();
-          return pw.Inseparable(
-            child: pw.Padding(
-              padding: const pw.EdgeInsets.only(bottom: 18),
+          final image = _attachmentContent(
+            attachment,
+            attachmentBytes[attachment.id],
+          );
+          final captionWidget = _annexCaption(entry.key + 2, caption);
+          if (caption.length > _keepTogetherCharacters) {
+            return <pw.Widget>[
+              image,
+              pw.SizedBox(height: 6),
+              captionWidget,
+              pw.SizedBox(height: 18),
+            ];
+          }
+          return <pw.Widget>[
+            pw.Inseparable(
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                children: [
-                  _attachmentContent(
-                    attachment,
-                    attachmentBytes[attachment.id],
-                  ),
-                  pw.SizedBox(height: 6),
-                  _annexCaption(entry.key + 2, caption),
-                ],
+                children: [image, pw.SizedBox(height: 6), captionWidget],
               ),
             ),
-          );
+            pw.SizedBox(height: 18),
+          ];
         }),
         pw.SizedBox(height: 24),
         _signatureBlock(plan, crest),
@@ -492,10 +498,10 @@ List<pw.Widget> _labelLines(List<ReportPdfField> fields) {
 }
 
 List<pw.Widget> _labelLineWidgets(List<ReportPdfField> fields) => fields
-    .map(
-      (field) => pw.Padding(
-        padding: const pw.EdgeInsets.only(bottom: 5),
-        child: pw.RichText(
+    .expand(
+      (field) => <pw.Widget>[
+        pw.RichText(
+          overflow: pw.TextOverflow.span,
           text: pw.TextSpan(
             style: _bodyStyle,
             children: [
@@ -507,17 +513,21 @@ List<pw.Widget> _labelLineWidgets(List<ReportPdfField> fields) => fields
             ],
           ),
         ),
-      ),
+        pw.SizedBox(height: 5),
+      ],
     )
     .toList(growable: false);
 
-// One flowing, justified text per paragraph with a first-line indent. The
-// text may continue on the next page, but lines are never cut mid-sentence.
+// One flowing, justified text per paragraph with a first-line indent. Lines
+// wrap naturally; a long paragraph continues on the next page.
 List<pw.Widget> _narrativeBlocks(String value) => pdfNarrativeParagraphs(value)
     .expand(
       (paragraph) => <pw.Widget>[
         pw.RichText(
           textAlign: pw.TextAlign.justify,
+          // Lets a paragraph longer than the free space continue on the next
+          // page instead of failing ("Widget won't fit") or jumping whole.
+          overflow: pw.TextOverflow.span,
           text: pw.TextSpan(
             style: _bodyStyle,
             children: [
@@ -531,50 +541,61 @@ List<pw.Widget> _narrativeBlocks(String value) => pdfNarrativeParagraphs(value)
     )
     .toList(growable: false);
 
-pw.Widget _bulletTitle(String text) => pw.Row(
+pw.Widget _bulleted(pw.Widget child) => pw.Row(
   crossAxisAlignment: pw.CrossAxisAlignment.start,
   children: [
     pw.Padding(
       padding: const pw.EdgeInsets.only(left: 18, right: 10, top: 1),
       child: pw.Text('►', style: const pw.TextStyle(fontSize: 9)),
     ),
-    pw.Expanded(
-      child: pw.Text(
-        safePdfText(text),
-        style: _bodyStyle.copyWith(fontWeight: pw.FontWeight.bold),
-      ),
-    ),
+    pw.Expanded(child: child),
   ],
 );
 
+// Above this size a block is allowed to flow across pages instead of being
+// kept together (an inseparable block taller than a page cannot be laid out).
+const _keepTogetherCharacters = 600;
+
 List<pw.Widget> _teams(List<ReportPdfTeam> teams) => teams
-    .map(
-      (team) => pw.Inseparable(
-        child: pw.Padding(
-          padding: const pw.EdgeInsets.only(bottom: 10),
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            children: [
-              _bulletTitle(
-                team.members.isEmpty
-                    ? '${team.name}:'
-                    : '${team.name} (${team.members.length} '
-                          '${team.members.length == 1 ? 'voluntário' : 'voluntários'}):',
-              ),
-              pw.SizedBox(height: 3),
-              pw.Text(
-                safePdfText(
-                  team.members.isEmpty
-                      ? 'Não informado.'
-                      : '${team.members.join(', ')}.',
-                ),
-                style: _bodyStyle,
-              ),
-            ],
+    .expand((team) {
+      final title = _bulleted(
+        pw.Text(
+          safePdfText(
+            team.members.isEmpty
+                ? '${team.name}:'
+                : '${team.name} (${team.members.length} '
+                      '${team.members.length == 1 ? 'voluntário' : 'voluntários'}):',
           ),
+          style: _bodyStyle.copyWith(fontWeight: pw.FontWeight.bold),
         ),
-      ),
-    )
+      );
+      final membersText = team.members.isEmpty
+          ? 'Não informado.'
+          : '${team.members.join(', ')}.';
+      final members = pw.Text(
+        safePdfText(membersText),
+        style: _bodyStyle,
+        overflow: pw.TextOverflow.span,
+      );
+
+      if (membersText.length <= _keepTogetherCharacters) {
+        return <pw.Widget>[
+          pw.Inseparable(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [title, pw.SizedBox(height: 3), members],
+            ),
+          ),
+          pw.SizedBox(height: 10),
+        ];
+      }
+      return <pw.Widget>[
+        title,
+        pw.SizedBox(height: 3),
+        members,
+        pw.SizedBox(height: 10),
+      ];
+    })
     .toList(growable: false);
 
 List<pw.Widget> _resources(List<ReportPdfResource> resources) {
@@ -598,20 +619,11 @@ List<pw.Widget> _resources(List<ReportPdfResource> resources) {
 
         return pw.Padding(
           padding: const pw.EdgeInsets.only(bottom: 6),
-          child: pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Padding(
-                padding: const pw.EdgeInsets.only(left: 18, right: 10, top: 1),
-                child: pw.Text('►', style: const pw.TextStyle(fontSize: 9)),
-              ),
-              pw.Expanded(
-                child: pw.Text(
-                  safePdfText('${text.isEmpty ? 'Não informado' : text};'),
-                  style: _bodyStyle,
-                ),
-              ),
-            ],
+          child: _bulleted(
+            pw.Text(
+              safePdfText('${text.isEmpty ? 'Não informado' : text};'),
+              style: _bodyStyle,
+            ),
           ),
         );
       })
@@ -644,6 +656,7 @@ pw.Widget _annexCaption(int number, String title) {
   return pw.Text(
     safePdfText('Anexo ${number.toString().padLeft(2, '0')} – $text$ending'),
     textAlign: pw.TextAlign.center,
+    overflow: pw.TextOverflow.span,
     style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
   );
 }
@@ -689,11 +702,12 @@ pw.Widget _signatureBlock(ReportPdfPlan plan, pw.ImageProvider crest) =>
           pw.SizedBox(height: 46),
           pw.Container(width: 230, height: 0.7, color: PdfColors.black),
           pw.SizedBox(height: 6),
-          pw.Text(
-            safePdfText(plan.coordinator),
-            textAlign: pw.TextAlign.center,
-            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
-          ),
+          if (plan.coordinator != 'Não informado')
+            pw.Text(
+              safePdfText(plan.coordinator),
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+            ),
           if (plan.coordinatorRole.isNotEmpty) ...[
             pw.SizedBox(height: 3),
             pw.Text(

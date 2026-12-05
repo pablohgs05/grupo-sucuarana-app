@@ -2,8 +2,8 @@
 /// (metric-compatible with Arial, used by the institutional model document).
 ///
 /// Portuguese accents, dashes, quotation marks, bullets and arrows remain
-/// unchanged. Emoji are dropped, because they are not part of an institutional
-/// report and would otherwise print as codes. Other rare symbols missing from
+/// unchanged. Status symbols (✅ ❌ ⚠) become [OK], [X] and [ATENCAO]; other
+/// emoji are dropped, because they would otherwise print as codes. Other rare symbols missing from
 /// the bundled font are represented by a readable fallback, never a
 /// missing-glyph box. Original data is preserved in the report.
 /// The supported intervals are the common cmap of the four pinned font files.
@@ -28,11 +28,18 @@ String safePdfText(String source) {
         rune == 0xFEFF) {
       continue;
     }
-    if (_isEmoji(rune)) continue;
+
+    // Status symbols carry meaning in field notes: keep it as text.
+    final status = _statusSymbols[rune];
+    if (status != null) {
+      result.write(status);
+      continue;
+    }
     if (_supportedByFont(rune)) {
       result.writeCharCode(rune);
       continue;
     }
+    if (_isEmoji(rune)) continue;
 
     switch (rune) {
       case 0x2010:
@@ -41,38 +48,52 @@ String safePdfText(String source) {
       case 0x2015:
       case 0x2212:
         result.write('-');
-      case 0x25CF:
-      case 0x25E6:
-      case 0x25AA:
-        result.write('-');
-      case 0x21D2:
-        result.write(' -> ');
       case 0x21D0:
         result.write(' <- ');
       case 0x21D4:
         result.write(' <-> ');
-      case 0x2713:
-      case 0x2714:
-        result.write('[OK]');
-      case 0x2717:
-        result.write('[X]');
       default:
-        result.write('[U+${rune.toRadixString(16).toUpperCase()}]');
+        if (rune >= 0x2190 && rune <= 0x21FF) {
+          // Arrows the font lacks (e.g. diagonal ones) keep a direction hint.
+          result.write(' -> ');
+        } else {
+          result.write('[U+${rune.toRadixString(16).toUpperCase()}]');
+        }
     }
   }
   return result.toString();
 }
 
-// Pictographic emoji blocks plus the emoji skin-tone and keycap modifiers.
+const _statusSymbols = <int, String>{
+  0x2705: '[OK]',
+  0x2713: '[OK]',
+  0x2714: '[OK]',
+  0x2611: '[OK]',
+  0x274C: '[X]',
+  0x274E: '[X]',
+  0x2717: '[X]',
+  0x2718: '[X]',
+  0x26A0: '[ATENCAO]',
+};
+
+// Pictographic emoji not covered by the font (checked after the font). Covers
+// the emoji blocks, technical/symbol blocks used by phone keyboards, enclosed
+// numbers, regional indicators, skin tones and the keycap/tag modifiers.
 bool _isEmoji(int rune) =>
     (rune >= 0x1F000 && rune <= 0x1FAFF) ||
-    (rune >= 0x2600 &&
-        rune <= 0x27BF &&
-        !_supportedByFont(rune) &&
-        rune != 0x2713 &&
-        rune != 0x2714 &&
-        rune != 0x2717) ||
-    rune == 0x20E3;
+    (rune >= 0x2300 && rune <= 0x23FF) ||
+    (rune >= 0x2460 && rune <= 0x24FF) ||
+    (rune >= 0x25A0 && rune <= 0x27BF) ||
+    (rune >= 0x2900 && rune <= 0x297F) ||
+    (rune >= 0x2B00 && rune <= 0x2BFF) ||
+    (rune >= 0xE0020 && rune <= 0xE007F) ||
+    rune == 0x2049 ||
+    rune == 0x2139 ||
+    rune == 0x20E3 ||
+    rune == 0x3030 ||
+    rune == 0x303D ||
+    rune == 0x3297 ||
+    rune == 0x3299;
 
 bool _supportedByFont(int codepoint) {
   var low = 0;

@@ -16,16 +16,22 @@ sintéticos.
 ## Mudanças
 
 1. O conteúdo é preservado integralmente no relatório/SQLite. Quatro
-   variantes **Inria Sans** (SIL OFL 1.1, `app-mobile/assets/fonts/OFL.txt`)
-   são incluídas como assets da APK e embutidas no PDF, **sem internet**.
-   Acentos portugueses, travessões, aspas tipográficas, marcadores e setas
-   cobertos pela fonte são preservados visualmente. Emojis e símbolos fora
-   do repertório recebem representação legível como `[U+1F47D]`;
-   o texto original não é substituído na persistência.
-2. As narrativas são segmentadas em blocos curtos, mantidos juntos quando
-   uma quebra de página ocorre. Blocos respeitam os parágrafos originais.
-3. Listas pequenas de equipes passam a ser mantidas juntas; listas grandes
-   continuam permitindo paginação.
+   variantes **Liberation Sans** 2.1.5 (SIL OFL 1.1,
+   `app-mobile/assets/fonts/OFL.txt`), com as mesmas métricas da Arial usada
+   no modelo institucional do cliente, são incluídas como assets da APK e
+   embutidas no PDF, **sem internet**. Acentos, travessões, aspas
+   tipográficas, marcadores e setas cobertos pela fonte são preservados.
+   Símbolos de status viram texto (`✅`/`✔` → `[OK]`, `❌` → `[X]`,
+   `⚠` → `[ATENCAO]`); demais emojis são omitidos no PDF; outros símbolos
+   raros recebem `[U+XXXX]`. O texto original não muda na persistência.
+2. Cada parágrafo de narrativa é um único bloco justificado, com recuo na
+   primeira linha, que continua na página seguinte quando necessário
+   (`TextOverflow.span`). Antes, os parágrafos eram fatiados a cada ~260
+   caracteres, o que quebrava linhas no meio da frase.
+3. Equipes e recursos aparecem em lista com marcador, como no modelo. Blocos
+   curtos (até 600 caracteres) ficam juntos; blocos maiores podem fluir entre
+   páginas, porque um bloco inseparável maior que a página não pode ser
+   diagramado.
 4. Ao adicionar imagens, o seletor solicita dimensões de até 1800 × 1800 px
    e qualidade 80. As cópias armazenadas pelo app são independentes da foto
    original da galeria.
@@ -33,6 +39,13 @@ sintéticos.
    do PDF em um isolate, sem alterar o anexo persistido. PNG com canal alfa
    conserva a transparência quando reprocessado; imagens pequenas não
    sofrem recompressão.
+
+6. Identidade visual do modelo do cliente (PR #72): brasão oficial na capa,
+   no cabeçalho de todas as páginas e no bloco de assinatura; seção 1 e
+   dados da operação como "Rótulo: valor"; fotos com legenda
+   `Anexo NN – ...` embaixo, normalmente duas por página, sem o nome interno
+   do arquivo; campo opcional "Cargo/função do responsável" na capa e na
+   assinatura.
 
 ## Restrições e testes
 

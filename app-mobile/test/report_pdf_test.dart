@@ -105,6 +105,42 @@ void main() {
     expect(bytes.length, greaterThan(1000));
     expect(String.fromCharCodes(bytes.take(4)), '%PDF');
   });
+
+  test('parágrafo único maior que uma página continua na página seguinte',
+      () async {
+    final original = _report();
+    final report = original.copyWith(
+      operationalContent: original.operationalContent.copyWith(
+        occurrenceNarrative: List.filled(
+          300,
+          'Texto fictício ditado em campo sem linha em branco entre frases.',
+        ).join(' '),
+        teams: <OperationalTeam>[
+          OperationalTeam(
+            name: 'Equipe fictícia numerosa',
+            members: List.generate(400, (index) => 'Integrante fictício $index'),
+          ),
+        ],
+      ),
+      attachmentItems: <ReportAttachment>[
+        ReportAttachment(
+          id: 'pdf-att-long',
+          localPath: '/local/ficticio/imagem-longa.png',
+          originalName: 'imagem-longa.png',
+          caption: List.filled(120, 'Legenda fictícia muito longa.').join(' '),
+          managedLocalFile: true,
+        ),
+      ],
+    );
+
+    final bytes = await buildReportPdfBytes(
+      report,
+      attachmentBytesLoader: (_) async =>
+          base64Decode(_fictitiousLandscapePng),
+    ).timeout(const Duration(seconds: 60));
+
+    expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+  });
 }
 
 Report _report() => Report(
