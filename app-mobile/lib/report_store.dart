@@ -12,13 +12,14 @@ abstract interface class ReportRepository {
   Future<void> save(List<Report> reports);
 
   Future<void> upsert(Report report);
+
+  /// Removes one report permanently from this device.
+  Future<void> delete(String id);
 }
 
 class ReportStore implements ReportRepository {
-  ReportStore({
-    DatabaseFactory? factory,
-    this._databasePath,
-  }) : _databaseFactory = factory ?? databaseFactory;
+  ReportStore({DatabaseFactory? factory, this._databasePath})
+    : _databaseFactory = factory ?? databaseFactory;
 
   static const _databaseName = 'grupo_sucuarana.db';
   static const _databaseVersion = 1;
@@ -26,7 +27,8 @@ class ReportStore implements ReportRepository {
   static const _table = 'reports';
 
   // Kept only to migrate installations created before SQLite became
-  // the local source of truth. The legacy payload is intentionally preserved.
+  // the local source of truth. The legacy payload is preserved, except that
+  // a report deleted in the app is also removed from it.
   static const _legacyKey = 'structured_reports';
   static const _legacyMigrationDoneKey =
       'structured_reports_sqlite_migrated_v1';
@@ -61,18 +63,11 @@ class ReportStore implements ReportRepository {
         await _upsertInTransaction(transaction, report);
       }
 
-      final storedRows = await transaction.query(
-        _table,
-        columns: const ['id'],
-      );
+      final storedRows = await transaction.query(_table, columns: const ['id']);
       for (final row in storedRows) {
         final id = row['id']! as String;
         if (!incomingIds.contains(id)) {
-          await transaction.delete(
-            _table,
-            where: 'id = ?',
-            whereArgs: [id],
-          );
+          await transaction.delete(_table, where: 'id = ?', whereArgs: [id]);
         }
       }
     });
@@ -84,6 +79,36 @@ class ReportStore implements ReportRepository {
     await db.transaction(
       (transaction) => _upsertInTransaction(transaction, report),
     );
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    final db = await _open();
+    await db.delete(_table, where: 'id = ?', whereArgs: [id]);
+    // Push the deleted page out of the write-ahead log right away.
+    try {
+      await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch (_) {}
+    await _removeFromLegacyPreferences(id);
+  }
+
+  /// Installs that predate SQLite still hold a copy of every old report in
+  /// SharedPreferences. A deleted report must not survive there.
+  Future<void> _removeFromLegacyPreferences(String id) async {
+    final preferences = await SharedPreferences.getInstance();
+    final legacyValues = preferences.getStringList(_legacyKey);
+    if (legacyValues == null || legacyValues.isEmpty) return;
+    final kept = legacyValues.where((value) {
+      try {
+        final json = jsonDecode(value);
+        return !(json is Map && json['id'] == id);
+      } catch (_) {
+        return true;
+      }
+    }).toList();
+    if (kept.length != legacyValues.length) {
+      await preferences.setStringList(_legacyKey, kept);
+    }
   }
 
   Future<void> close() async {
@@ -100,16 +125,21 @@ class ReportStore implements ReportRepository {
   }
 
   Future<Database> _openDatabase() async {
-    final path = _databasePath ??
+    final path =
+        _databasePath ??
         p.join(await _databaseFactory.getDatabasesPath(), _databaseName);
 
     final database = await _databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
         version: _databaseVersion,
+        // Deleted reports are overwritten on disk instead of lingering in
+        // free pages of the database file.
+        onConfigure: (db) async {
+          await db.rawQuery('PRAGMA secure_delete = ON');
+        },
         onCreate: (db, _) async {
-          await db.execute(
-            '''
+          await db.execute('''
             CREATE TABLE $_table (
               id TEXT PRIMARY KEY NOT NULL,
               schema_version INTEGER NOT NULL,
@@ -118,8 +148,7 @@ class ReportStore implements ReportRepository {
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
             )
-            ''',
-          );
+            ''');
           await db.execute(
             'CREATE INDEX idx_reports_updated_at ON $_table(updated_at)',
           );

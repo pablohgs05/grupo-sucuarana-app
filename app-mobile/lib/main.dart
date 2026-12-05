@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'attachment_storage.dart';
 import 'report_form_page.dart';
 import 'report_model.dart';
+import 'report_pdf.dart';
 import 'report_pdf_preview_page.dart';
 import 'report_store.dart';
 import 'report_sync.dart';
@@ -19,25 +23,34 @@ const bool _developmentSyncEnabled =
 void main() => runApp(const GrupoSucuaranaApp());
 
 class GrupoSucuaranaApp extends StatelessWidget {
-  const GrupoSucuaranaApp({super.key, this.reportRepository});
+  const GrupoSucuaranaApp({
+    super.key,
+    this.reportRepository,
+    this.attachmentStorage,
+  });
 
   final ReportRepository? reportRepository;
+  final AttachmentStorage? attachmentStorage;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Grupo Suçuarana',
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
-          useMaterial3: true,
-        ),
-        home: HomePage(reportRepository: reportRepository),
-      );
+    title: 'Grupo Suçuarana',
+    theme: ThemeData(
+      colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
+      useMaterial3: true,
+    ),
+    home: HomePage(
+      reportRepository: reportRepository,
+      attachmentStorage: attachmentStorage,
+    ),
+  );
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.reportRepository});
+  const HomePage({super.key, this.reportRepository, this.attachmentStorage});
 
   final ReportRepository? reportRepository;
+  final AttachmentStorage? attachmentStorage;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -45,8 +58,10 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late final ReportRepository _store;
+  late final AttachmentStorage _attachments;
   final _syncService = ReportSync();
   bool _syncing = false;
+  bool _deleting = false;
   List<Report> _reports = [];
   bool _loading = true;
   String? _loadError;
@@ -55,6 +70,11 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _store = widget.reportRepository ?? ReportStore();
+    _attachments = widget.attachmentStorage ?? LocalAttachmentStorage();
+    // PDFs left in the cache by an earlier share hold personal data.
+    if (widget.reportRepository == null) {
+      clearSharedReportPdfs(olderThan: sharedPdfGracePeriod);
+    }
     _reload();
   }
 
@@ -91,20 +111,72 @@ class _HomePageState extends State<HomePage> {
     if (_syncing) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => ReportFormPage(
-          report: report,
-          reportRepository: _store,
-        ),
+        builder: (_) =>
+            ReportFormPage(report: report, reportRepository: _store),
       ),
     );
     if (mounted) await _reload();
   }
 
+  Future<void> _delete(Report report) async {
+    if (_syncing || _deleting) return;
+    _deleting = true;
+    try {
+      await _confirmAndDelete(report);
+    } finally {
+      _deleting = false;
+    }
+  }
+
+  Future<void> _confirmAndDelete(Report report) async {
+    final title = report.title.isEmpty ? 'Relatório sem título' : report.title;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Apagar relatório?'),
+        content: Text(
+          '"$title" e as fotos guardadas nele serão apagados deste aparelho. '
+          'Não dá para desfazer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-delete-report'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Apagar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await _store.delete(report.id);
+    } catch (_) {
+      if (mounted) _message('Não foi possível apagar o relatório.');
+      return;
+    }
+    try {
+      await _attachments.deleteReport(report.id);
+    } catch (_) {
+      // The report is gone; leftover files stay in private app storage.
+    }
+    // Also drop this report's shared PDF copy; never blocks the UI.
+    unawaited(clearSharedReportPdfs(onlyFilename: reportPdfFilename(report)));
+    if (!mounted) return;
+    _message('Relatório apagado.');
+    await _reload();
+  }
+
   Future<void> _preview(Report report) async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => ReportPdfPreviewPage(report: report),
-      ),
+      MaterialPageRoute(builder: (_) => ReportPdfPreviewPage(report: report)),
     );
   }
 
@@ -151,108 +223,109 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: const Text('Grupo Suçuarana'),
-          actions: [
-            if (_developmentSyncEnabled && _reports.any(isReportSyncEligible))
-              IconButton(
-                onPressed: _syncing ? null : _sync,
-                tooltip: _syncing ? 'Sincronizando' : 'Sincronizar',
-                icon: const Icon(Icons.cloud_upload_outlined),
+    appBar: AppBar(
+      title: const Text('Grupo Suçuarana'),
+      actions: [
+        if (_developmentSyncEnabled && _reports.any(isReportSyncEligible))
+          IconButton(
+            onPressed: _syncing ? null : _sync,
+            tooltip: _syncing ? 'Sincronizando' : 'Sincronizar',
+            icon: const Icon(Icons.cloud_upload_outlined),
+          ),
+      ],
+    ),
+    floatingActionButton: FloatingActionButton.extended(
+      onPressed: _syncing ? null : _edit,
+      icon: const Icon(Icons.add),
+      label: const Text('Novo relatório'),
+    ),
+    body: _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _loadError != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline, size: 56),
+                  const SizedBox(height: 12),
+                  Text(_loadError!, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  OutlinedButton(
+                    onPressed: _retryLoad,
+                    child: const Text('Tentar novamente'),
+                  ),
+                ],
               ),
-          ],
-        ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: _syncing ? null : _edit,
-          icon: const Icon(Icons.add),
-          label: const Text('Novo relatório'),
-        ),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _loadError != null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.error_outline, size: 56),
-                          const SizedBox(height: 12),
-                          Text(_loadError!, textAlign: TextAlign.center),
-                          const SizedBox(height: 16),
-                          OutlinedButton(
-                            onPressed: _retryLoad,
-                            child: const Text('Tentar novamente'),
-                          ),
-                        ],
+            ),
+          )
+        : _reports.isEmpty
+        ? _EmptyState(onCreate: _edit)
+        : ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            children: [
+              Text(
+                'Relatórios de operação',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              Text(
+                '${_reports.length} relatório(s) salvo(s) '
+                'no dispositivo',
+              ),
+              const SizedBox(height: 12),
+              _HomeSummary(reports: _reports),
+              const SizedBox(height: 12),
+              ..._reports.map(
+                (report) => Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    onTap: _syncing ? null : () => _edit(report),
+                    leading: CircleAvatar(
+                      child: Icon(
+                        report.syncStatus == SyncStatus.synced
+                            ? Icons.cloud_done
+                            : Icons.cloud_off,
                       ),
                     ),
-                  )
-                : _reports.isEmpty
-                    ? _EmptyState(onCreate: _edit)
-                    : ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                        children: [
-                          Text(
-                            'Relatórios de operação',
-                            style: Theme.of(context).textTheme.headlineSmall,
+                    title: Text(
+                      report.title.isEmpty
+                          ? 'Relatório sem título'
+                          : report.title,
+                    ),
+                    subtitle: Text(_reportSubtitle(report)),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (report.lifecycle != ReportLifecycle.draft)
+                          IconButton(
+                            key: ValueKey('preview-report-${report.id}'),
+                            onPressed: () => _preview(report),
+                            tooltip: 'Visualizar PDF',
+                            icon: const Icon(Icons.picture_as_pdf_outlined),
                           ),
-                          Text(
-                            '${_reports.length} relatório(s) salvo(s) '
-                            'no dispositivo',
-                          ),
-                          const SizedBox(height: 12),
-                          _HomeSummary(reports: _reports),
-                          const SizedBox(height: 12),
-                          ..._reports.map(
-                            (report) => Card(
-                              clipBehavior: Clip.antiAlias,
-                              child: ListTile(
-                                onTap: _syncing ? null : () => _edit(report),
-                                leading: CircleAvatar(
-                                  child: Icon(
-                                    report.syncStatus == SyncStatus.synced
-                                        ? Icons.cloud_done
-                                        : Icons.cloud_off,
-                                  ),
-                                ),
-                                title: Text(
-                                  report.title.isEmpty
-                                      ? 'Relatório sem título'
-                                      : report.title,
-                                ),
-                                subtitle: Text(_reportSubtitle(report)),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (report.lifecycle !=
-                                        ReportLifecycle.draft)
-                                      IconButton(
-                                        key: ValueKey(
-                                          'preview-report-${report.id}',
-                                        ),
-                                        onPressed: () => _preview(report),
-                                        tooltip: 'Visualizar PDF',
-                                        icon: const Icon(
-                                          Icons.picture_as_pdf_outlined,
-                                        ),
-                                      ),
-                                    const Icon(Icons.chevron_right),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-      );
+                        IconButton(
+                          key: ValueKey('delete-report-${report.id}'),
+                          onPressed: _syncing ? null : () => _delete(report),
+                          tooltip: 'Apagar relatório',
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+  );
 
   String _reportSubtitle(Report report) {
     final lifecycle = report.lifecycle == ReportLifecycle.draft
         ? 'Rascunho • '
         : '';
-    final location =
-        report.location.isEmpty ? 'Local não informado' : report.location;
+    final location = report.location.isEmpty
+        ? 'Local não informado'
+        : report.location;
     return '$lifecycle$location • ${_date(report.updatedAt)}';
   }
 
@@ -268,12 +341,12 @@ class _HomeSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final drafts = reports.where(
-      (report) => report.lifecycle == ReportLifecycle.draft,
-    ).length;
-    final ready = reports.where(
-      (report) => report.lifecycle == ReportLifecycle.readyForReview,
-    ).length;
+    final drafts = reports
+        .where((report) => report.lifecycle == ReportLifecycle.draft)
+        .length;
+    final ready = reports
+        .where((report) => report.lifecycle == ReportLifecycle.readyForReview)
+        .length;
     final colors = Theme.of(context).colorScheme;
     return Card(
       color: colors.primaryContainer,
@@ -284,15 +357,18 @@ class _HomeSummary extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.folder_copy_outlined, color: colors.onPrimaryContainer),
+                Icon(
+                  Icons.folder_copy_outlined,
+                  color: colors.onPrimaryContainer,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                  'Seu trabalho neste dispositivo',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: colors.onPrimaryContainer,
-                    fontWeight: FontWeight.w600,
-                  ),
+                    'Seu trabalho neste dispositivo',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: colors.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -321,32 +397,32 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.assignment_outlined, size: 72),
-              const SizedBox(height: 16),
-              Text(
-                'Nenhum relatório ainda',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Crie um relatório. Ele ficará salvo offline neste dispositivo.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: onCreate,
-                icon: const Icon(Icons.add),
-                label: const Text('Criar relatório'),
-              ),
-            ],
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.assignment_outlined, size: 72),
+          const SizedBox(height: 16),
+          Text(
+            'Nenhum relatório ainda',
+            style: Theme.of(context).textTheme.titleLarge,
           ),
-        ),
-      );
+          const SizedBox(height: 8),
+          const Text(
+            'Crie um relatório. Ele ficará salvo offline neste dispositivo.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: onCreate,
+            icon: const Icon(Icons.add),
+            label: const Text('Criar relatório'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 String _date(DateTime date) =>

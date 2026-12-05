@@ -92,6 +92,50 @@ void main() {
     expect(reports.first.id, 'older');
   });
 
+  testWidgets('apagar relatório pede confirmação e apaga relatório e fotos',
+      (tester) async {
+    final repository = _FakeReportRepository();
+    final attachments = _FakeAttachmentStorage();
+    await tester.pumpWidget(
+      GrupoSucuaranaApp(
+        reportRepository: repository,
+        attachmentStorage: attachments,
+      ),
+    );
+    repository.completeNext([
+      _fakeReport(
+        id: 'apagar-ficticio',
+        title: 'Relatório para apagar',
+        updatedAt: DateTime.utc(2026, 10, 13),
+      ),
+    ]);
+    await tester.pump();
+    await tester.pump();
+
+    // Cancelar não apaga nada.
+    await tester.tap(find.byKey(const ValueKey('delete-report-apagar-ficticio')));
+    await tester.pumpAndSettle();
+    expect(find.text('Apagar relatório?'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(repository.deleted, isEmpty);
+    expect(attachments.deletedReports, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('delete-report-apagar-ficticio')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-delete-report')));
+    await tester.pump();
+    await tester.pump();
+    repository.completeNext(<Report>[]);
+    await tester.pump();
+    await tester.pump();
+
+    expect(repository.deleted, <String>['apagar-ficticio']);
+    expect(attachments.deletedReports, <String>['apagar-ficticio']);
+    expect(find.text('Relatório para apagar'), findsNothing);
+    expect(find.text('Relatório apagado.'), findsOneWidget);
+  });
+
   testWidgets('home resume rascunhos e relatórios prontos', (tester) async {
     final repository = _FakeReportRepository();
     await tester.pumpWidget(
@@ -838,6 +882,13 @@ class _FakeAttachmentStorage implements AttachmentStorage {
   Future<void> delete(ReportAttachment attachment) async {
     deleted.add(attachment);
   }
+
+  final List<String> deletedReports = <String>[];
+
+  @override
+  Future<void> deleteReport(String reportId) async {
+    deletedReports.add(reportId);
+  }
 }
 
 class _ControlledReportRepository implements ReportRepository {
@@ -864,6 +915,11 @@ class _ControlledReportRepository implements ReportRepository {
     }
     saved.add(report);
   }
+
+  @override
+  Future<void> delete(String id) async {
+    saved.removeWhere((report) => report.id == id);
+  }
 }
 
 class _FakeReportRepository implements ReportRepository {
@@ -883,6 +939,13 @@ class _FakeReportRepository implements ReportRepository {
   @override
   Future<void> upsert(Report report) async {
     upserts.add(report);
+  }
+
+  final List<String> deleted = <String>[];
+
+  @override
+  Future<void> delete(String id) async {
+    deleted.add(id);
   }
 
   void completeNext(List<Report> reports) {
