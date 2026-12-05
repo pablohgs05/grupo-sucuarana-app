@@ -1,8 +1,11 @@
-/// Prepare PDF text for the four bundled Inria Sans font variants.
+/// Prepare PDF text for the four bundled Liberation Sans font variants
+/// (metric-compatible with Arial, used by the institutional model document).
 ///
 /// Portuguese accents, dashes, quotation marks, bullets and arrows remain
-/// unchanged. Rare symbols missing from the bundled font are represented by
-/// a readable fallback, never a missing-glyph box. Original data is preserved.
+/// unchanged. Emoji are dropped, because they are not part of an institutional
+/// report and would otherwise print as codes. Other rare symbols missing from
+/// the bundled font are represented by a readable fallback, never a
+/// missing-glyph box. Original data is preserved in the report.
 /// The supported intervals are the common cmap of the four pinned font files.
 /// See assets/fonts/OFL.txt for their license.
 String safePdfText(String source) {
@@ -25,7 +28,8 @@ String safePdfText(String source) {
         rune == 0xFEFF) {
       continue;
     }
-    if (_supportedByInria(rune)) {
+    if (_isEmoji(rune)) continue;
+    if (_supportedByFont(rune)) {
       result.writeCharCode(rune);
       continue;
     }
@@ -49,13 +53,9 @@ String safePdfText(String source) {
         result.write(' <-> ');
       case 0x2713:
       case 0x2714:
-      case 0x2705:
         result.write('[OK]');
-      case 0x274C:
       case 0x2717:
         result.write('[X]');
-      case 0x26A0:
-        result.write('[ATENCAO]');
       default:
         result.write('[U+${rune.toRadixString(16).toUpperCase()}]');
     }
@@ -63,12 +63,23 @@ String safePdfText(String source) {
   return result.toString();
 }
 
-bool _supportedByInria(int codepoint) {
+// Pictographic emoji blocks plus the emoji skin-tone and keycap modifiers.
+bool _isEmoji(int rune) =>
+    (rune >= 0x1F000 && rune <= 0x1FAFF) ||
+    (rune >= 0x2600 &&
+        rune <= 0x27BF &&
+        !_supportedByFont(rune) &&
+        rune != 0x2713 &&
+        rune != 0x2714 &&
+        rune != 0x2717) ||
+    rune == 0x20E3;
+
+bool _supportedByFont(int codepoint) {
   var low = 0;
-  var high = _inriaGlyphRanges.length - 1;
+  var high = _fontGlyphRanges.length - 1;
   while (low <= high) {
     final mid = (low + high) ~/ 2;
-    final range = _inriaGlyphRanges[mid];
+    final range = _fontGlyphRanges[mid];
     if (codepoint < range.$1) {
       high = mid - 1;
     } else if (codepoint > range.$2) {
@@ -80,118 +91,142 @@ bool _supportedByInria(int codepoint) {
   return false;
 }
 
-const _inriaGlyphRanges = <(int, int)>[
-  (0xD, 0xD),
+const _fontGlyphRanges = <(int, int)>[
   (0x20, 0x7E),
-  (0xA0, 0x17E),
-  (0x192, 0x192),
-  (0x218, 0x21B),
-  (0x237, 0x237),
-  (0x2C6, 0x2C7),
-  (0x2D8, 0x2DD),
-  (0x3C0, 0x3C0),
-  (0x1E80, 0x1E85),
+  (0xA0, 0x36F),
+  (0x374, 0x375),
+  (0x37A, 0x37E),
+  (0x384, 0x38A),
+  (0x38C, 0x38C),
+  (0x38E, 0x3A1),
+  (0x3A3, 0x3CE),
+  (0x3D0, 0x513),
+  (0x51A, 0x51D),
+  (0x591, 0x5C7),
+  (0x5D0, 0x5EA),
+  (0x5F0, 0x5F4),
+  (0x1D00, 0x1DCA),
+  (0x1DFE, 0x1E9B),
   (0x1E9E, 0x1E9E),
-  (0x1EF2, 0x1EF3),
-  (0x2013, 0x2014),
-  (0x2018, 0x201A),
-  (0x201C, 0x201E),
-  (0x2020, 0x2022),
+  (0x1EA0, 0x1EF9),
+  (0x1F00, 0x1F15),
+  (0x1F18, 0x1F1D),
+  (0x1F20, 0x1F45),
+  (0x1F48, 0x1F4D),
+  (0x1F50, 0x1F57),
+  (0x1F59, 0x1F59),
+  (0x1F5B, 0x1F5B),
+  (0x1F5D, 0x1F5D),
+  (0x1F5F, 0x1F7D),
+  (0x1F80, 0x1FB4),
+  (0x1FB6, 0x1FC4),
+  (0x1FC6, 0x1FD3),
+  (0x1FD6, 0x1FDB),
+  (0x1FDD, 0x1FEF),
+  (0x1FF2, 0x1FF4),
+  (0x1FF6, 0x1FFE),
+  (0x2000, 0x2010),
+  (0x2012, 0x2022),
   (0x2026, 0x2026),
-  (0x2030, 0x2030),
+  (0x202A, 0x2030),
+  (0x2032, 0x2034),
   (0x2039, 0x203A),
+  (0x203C, 0x203C),
+  (0x203E, 0x203E),
   (0x2044, 0x2044),
-  (0x2070, 0x2070),
+  (0x205E, 0x205E),
+  (0x206A, 0x206F),
   (0x2074, 0x2079),
-  (0x2080, 0x2089),
-  (0x20AC, 0x20AC),
-  (0x20B9, 0x20B9),
+  (0x207F, 0x2089),
+  (0x2090, 0x2094),
+  (0x20A0, 0x20B5),
+  (0x20BF, 0x20BF),
+  (0x20F0, 0x20F0),
+  (0x2105, 0x2105),
   (0x2113, 0x2113),
-  (0x2116, 0x2116),
+  (0x2116, 0x2117),
   (0x2122, 0x2122),
   (0x2126, 0x2126),
   (0x212E, 0x212E),
+  (0x214D, 0x214E),
   (0x2153, 0x2154),
   (0x215B, 0x215E),
-  (0x2190, 0x2199),
+  (0x2184, 0x2184),
+  (0x2190, 0x2195),
+  (0x21A8, 0x21A8),
+  (0x21D4, 0x21D4),
   (0x2202, 0x2202),
   (0x2206, 0x2206),
   (0x220F, 0x220F),
   (0x2211, 0x2212),
   (0x2215, 0x2215),
-  (0x221A, 0x221A),
-  (0x221E, 0x221E),
+  (0x2219, 0x221A),
+  (0x221E, 0x221F),
+  (0x2229, 0x2229),
   (0x222B, 0x222B),
   (0x2248, 0x2248),
-  (0x2260, 0x2260),
+  (0x2260, 0x2262),
   (0x2264, 0x2265),
-  (0x25CA, 0x25CA),
-  (0xF6C3, 0xF6C3),
-  (0xFB00, 0xFB04),
+  (0x2302, 0x2302),
+  (0x2310, 0x2310),
+  (0x2320, 0x2321),
+  (0x2500, 0x2500),
+  (0x2502, 0x2502),
+  (0x250C, 0x250C),
+  (0x2510, 0x2510),
+  (0x2514, 0x2514),
+  (0x2518, 0x2518),
+  (0x251C, 0x251C),
+  (0x2524, 0x2524),
+  (0x252C, 0x252C),
+  (0x2534, 0x2534),
+  (0x253C, 0x253C),
+  (0x2550, 0x256C),
+  (0x2580, 0x2580),
+  (0x2584, 0x2584),
+  (0x2588, 0x2588),
+  (0x258C, 0x258C),
+  (0x2590, 0x2593),
+  (0x25A0, 0x25A1),
+  (0x25AA, 0x25AC),
+  (0x25B2, 0x25B2),
+  (0x25BA, 0x25BA),
+  (0x25BC, 0x25BC),
+  (0x25C4, 0x25C4),
+  (0x25CA, 0x25CC),
+  (0x25CF, 0x25D9),
+  (0x25E6, 0x25E6),
+  (0x263A, 0x263C),
+  (0x263F, 0x2647),
+  (0x2660, 0x2660),
+  (0x2663, 0x2663),
+  (0x2665, 0x2666),
+  (0x2669, 0x266C),
+  (0x266F, 0x266F),
+  (0x2C60, 0x2C6D),
+  (0x2C71, 0x2C77),
+  (0x2E17, 0x2E17),
+  (0xA717, 0xA721),
+  (0xA788, 0xA78C),
+  (0xFB01, 0xFB02),
+  (0xFB1D, 0xFB36),
+  (0xFB38, 0xFB3C),
+  (0xFB3E, 0xFB3E),
+  (0xFB40, 0xFB41),
+  (0xFB43, 0xFB44),
+  (0xFB46, 0xFB4F),
+  (0xFE20, 0xFE23),
+  (0xFFFC, 0xFFFC),
 ];
 
-/// Break an extended narrative into short, inseparable layout units.
+/// Split a narrative into its paragraphs (blank-line separated).
 ///
-/// The source paragraph is not edited in the report; chunking is limited to
-/// pagination. Each chunk fits far below one A4 body page in normal font sizes,
-/// preventing an isolated last word on the following page.
-List<PdfNarrativeChunk> splitPdfNarrative(
-  String value, {
-  int targetCharacters = 260,
-}) {
-  if (targetCharacters < 80) {
-    throw ArgumentError.value(targetCharacters, 'targetCharacters');
-  }
-
-  final paragraphs =
-      value.replaceAll('\r\n', '\n').trim().split(RegExp(r'\n[ \t]*\n'));
-  final result = <PdfNarrativeChunk>[];
-
-  for (final paragraph in paragraphs) {
-    if (paragraph.trim().isEmpty) continue;
-
-    final words = RegExp(r'\S+\s*')
-        .allMatches(paragraph.trim())
-        .map((match) => match.group(0)!)
-        .toList(growable: false);
-    if (words.isEmpty) continue;
-
-    final groupCount = (paragraph.length / targetCharacters).ceil();
-    final desiredLength = (paragraph.length / groupCount).ceil();
-    final chunks = <String>[];
-    var current = StringBuffer();
-
-    for (final token in words) {
-      if (current.isNotEmpty &&
-          current.length >= desiredLength &&
-          chunks.length < groupCount - 1) {
-        chunks.add(current.toString().trimRight());
-        current = StringBuffer();
-      }
-      current.write(token);
-    }
-    if (current.isNotEmpty) chunks.add(current.toString().trimRight());
-
-    // Never leave a one-word trailing fragment by itself.
-    if (chunks.length > 1 && chunks.last.length < 70) {
-      chunks[chunks.length - 2] = '${chunks[chunks.length - 2]} ${chunks.last}';
-      chunks.removeLast();
-    }
-
-    for (var index = 0; index < chunks.length; index++) {
-      result.add(PdfNarrativeChunk(
-        text: chunks[index],
-        paragraphEnd: index == chunks.length - 1,
-      ));
-    }
-  }
-
-  return List<PdfNarrativeChunk>.unmodifiable(result);
-}
-
-class PdfNarrativeChunk {
-  const PdfNarrativeChunk({required this.text, required this.paragraphEnd});
-
-  final String text;
-  final bool paragraphEnd;
-}
+/// Each paragraph is rendered as one flowing text block that may continue on
+/// the next page, so lines are never broken in the middle of a sentence.
+List<String> pdfNarrativeParagraphs(String value) => value
+    .replaceAll('\r\n', '\n')
+    .trim()
+    .split(RegExp(r'\n[ \t]*\n'))
+    .map((paragraph) => paragraph.trim())
+    .where((paragraph) => paragraph.isNotEmpty)
+    .toList(growable: false);

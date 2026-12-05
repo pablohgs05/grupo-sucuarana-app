@@ -35,10 +35,13 @@ void main() {
     final report = original.copyWith(
       operationalContent: original.operationalContent.copyWith(
         occurrenceNarrative: List.filled(
-          16,
-          'Narrativa fictícia extensa para exercitar a paginação do relatório. '
-          'PONTUACAO — SETA → EMOJI 👽: todos caracteres do teste devem ser legíveis.',
-        ).join(' '),
+          4,
+          List.filled(
+            4,
+            'Narrativa fictícia extensa para exercitar a paginação do relatório. '
+            'PONTUACAO — SETA → EMOJI 👽: todos caracteres do teste devem ser legíveis.',
+          ).join(' '),
+        ).join('\n\n'),
         developmentNarrative: List.filled(
           8,
           'Atividade fictícia documentada para teste de paginação.',
@@ -110,6 +113,7 @@ Report _report() => Report(
         title: 'Relatório institucional fictício',
         date: DateTime.utc(2026, 10, 5),
         coordinator: 'Responsável fictício',
+        coordinatorRole: 'Coordenação fictícia de operações',
       ),
       searchTriage: SearchTriage.empty.copyWith(
         metadata: const TriageMetadata(

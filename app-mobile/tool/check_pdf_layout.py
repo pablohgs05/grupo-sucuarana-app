@@ -34,10 +34,14 @@ GROUP_FIRST_FIELDS = {
 }
 
 # These strings belong to the synthetic fixture produced in report_pdf_test.dart.
+# Captions sit under each photo as "Anexo NN – legenda", like the
+# institutional model. File names are not printed for available images.
 ANNEXES = (
-    ("Anexo 02 -", "Legenda fictícia da primeira fotografia.", "imagem-ficticia-01.png"),
-    ("Anexo 03 -", "Legenda fictícia mais longa", "imagem-ficticia-02.png"),
+    ("Anexo 02 –", "Legenda fictícia da primeira fotografia.", "imagem-ficticia-01.png"),
+    ("Anexo 03 –", "Legenda fictícia mais longa", "imagem-ficticia-02.png"),
 )
+
+SIGNATURE = ("Responsável fictício", "Coordenação fictícia de operações")
 
 
 def extract_pages(file_path: Path) -> list[str]:
@@ -92,12 +96,14 @@ def main(file_path: Path) -> int:
             if int(entry.group(1)) != expected_page_label:
                 errors.append(f"Wrong page number for {title}: {entry.group(1)} != {expected_page_label}")
 
-    # Synthetic stress marker includes punctuation and an emoji outside
-    # the bundled Unicode font. The PDF must keep a readable
-    # representation rather than substituting an invisible box.
+    # Synthetic stress marker includes punctuation and an emoji. Punctuation
+    # must survive and the emoji must be dropped, never printed as a code or
+    # an invisible box.
     text = normalized(" ".join(pages))
-    if "PONTUACAO — SETA → EMOJI [U+1F47D]" not in text:
-        errors.append("Unicode fallback is missing or not readable in the PDF")
+    if "PONTUACAO — SETA → EMOJI :" not in text:
+        errors.append("Punctuation is missing or emoji was not removed in the PDF")
+    if "[U+" in text:
+        errors.append("Unicode code fallback printed in the PDF")
     if "\ufffd" in text or "\u25a1" in text:
         errors.append("Broken glyph replacement found in PDF extraction")
 
@@ -124,8 +130,12 @@ def main(file_path: Path) -> int:
         number, page = annex_pages[0]
         if caption not in normalized(page):
             errors.append(f"Caption is missing/separated from {heading} (physical page {number})")
-        if filename not in page:
-            errors.append(f"Filename is missing/separated from {heading} (physical page {number})")
+        if filename in page:
+            errors.append(f"Internal filename printed with {heading} (physical page {number})")
+
+    last_page = normalized(pages[-1]) if pages else ""
+    if not all(part in last_page for part in SIGNATURE):
+        errors.append("Signature block (name and role) missing from the last page")
 
     if errors:
         for issue in errors:
