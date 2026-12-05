@@ -33,7 +33,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/fonts/InriaSans-Regular.ttf
-    - assets/fonts/InriaSans-Bold.ttf
-    - assets/fonts/InriaSans-Italic.ttf
-    - assets/fonts/InriaSans-BoldItalic.ttf
+    - assets/fonts/LiberationSans-Regular.ttf
+    - assets/fonts/LiberationSans-Bold.ttf
+    - assets/fonts/LiberationSans-Italic.ttf
+    - assets/fonts/LiberationSans-BoldItalic.ttf
+    - assets/images/brasao_gs.png

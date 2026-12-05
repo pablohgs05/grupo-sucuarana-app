@@ -190,6 +190,29 @@ void main() {
     expect(find.text('Salvo no dispositivo'), findsOneWidget);
   });
 
+  testWidgets('salva o cargo do responsável no rascunho', (tester) async {
+    final repository = _FakeReportRepository();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReportFormPage(reportRepository: repository),
+      ),
+    );
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Cargo/função do responsável'),
+      'Cargo fictício',
+    );
+    await tester.pump(const Duration(milliseconds: 750));
+    await tester.pump();
+
+    expect(repository.upserts, isNotEmpty);
+    expect(
+      repository.upserts.last.identification.coordinatorRole,
+      'Cargo fictício',
+    );
+  });
+
   testWidgets('restaura a seção estável salva de um rascunho', (tester) async {
     final repository = _FakeReportRepository();
     final report = _fakeReport(

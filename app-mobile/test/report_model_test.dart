@@ -5,6 +5,25 @@ import 'package:grupo_sucuarana_app/report_model.dart';
 import 'package:grupo_sucuarana_app/search_triage.dart';
 
 void main() {
+  test('cargo do responsável faz round-trip e é opcional no JSON legado', () {
+    final legacy = Identification.fromJson({
+      'title': 'Relatório legado fictício',
+      'date': DateTime.utc(2026, 10, 1).toIso8601String(),
+      'coordinator': 'Responsável fictício',
+    });
+    expect(legacy.coordinatorRole, '');
+
+    final withRole = Identification(
+      title: 'Relatório fictício',
+      date: DateTime.utc(2026, 10, 1),
+      coordinator: 'Responsável fictício',
+      coordinatorRole: 'Cargo fictício',
+    );
+    final decoded = Identification.fromJson(withRole.toJson());
+    expect(decoded.coordinatorRole, 'Cargo fictício');
+    expect(decoded.coordinator, 'Responsável fictício');
+  });
+
   test('interpreta payload legado sem perder os campos existentes', () {
     final updatedAt = DateTime.utc(2026, 10, 1, 12, 30);
     final report = Report.fromJson({
