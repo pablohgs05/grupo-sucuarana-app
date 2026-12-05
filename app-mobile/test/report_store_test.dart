@@ -31,6 +31,60 @@ void main() {
     }
   });
 
+  test('delete removes only the chosen report', () async {
+    final store = ReportStore(
+      factory: databaseFactoryFfi,
+      databasePath: databasePath,
+    );
+    final first = _fakeReport();
+    final second = Report.fromJson({...first.toJson(), 'id': 'outro-ficticio'});
+    await store.save([first, second]);
+
+    await store.delete(first.id);
+    final loaded = await store.load();
+    await store.close();
+
+    expect(loaded.map((report) => report.id), <String>['outro-ficticio']);
+  });
+
+  test(
+    'delete also removes the report from the legacy preferences copy',
+    () async {
+      final first = _fakeReport();
+      final second = _fakeReport(id: 'outro-ficticio');
+      final secondJson = jsonEncode(second.toJson());
+      SharedPreferences.setMockInitialValues({
+        'structured_reports': [jsonEncode(first.toJson()), secondJson],
+      });
+      final store = ReportStore(
+        factory: databaseFactoryFfi,
+        databasePath: databasePath,
+      );
+
+      await store.delete(first.id);
+      final loaded = await store.load();
+      await store.close();
+
+      expect(loaded.map((report) => report.id), <String>['outro-ficticio']);
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getStringList('structured_reports'), [secondJson]);
+    },
+  );
+
+  test('database overwrites deleted content (secure_delete on)', () async {
+    final store = ReportStore(
+      factory: databaseFactoryFfi,
+      databasePath: databasePath,
+    );
+    final secret = _fakeReport(title: 'TEXTO-SIGILOSO-FICTICIO');
+    await store.save([secret, _fakeReport(id: 'fica')]);
+    await store.delete(secret.id);
+    await store.close();
+
+    final bytes = File(databasePath).readAsBytesSync();
+    expect(latin1.decode(bytes).contains('TEXTO-SIGILOSO-FICTICIO'), isFalse);
+  });
+
   test('persists reports after closing and reopening the database', () async {
     final report = _fakeReport();
 

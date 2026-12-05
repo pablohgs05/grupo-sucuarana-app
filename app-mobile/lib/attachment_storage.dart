@@ -18,6 +18,9 @@ abstract class AttachmentStorage {
   });
 
   Future<void> delete(ReportAttachment attachment);
+
+  /// Removes every managed file of one report (its whole folder).
+  Future<void> deleteReport(String reportId);
 }
 
 class LocalAttachmentStorage implements AttachmentStorage {
@@ -76,6 +79,22 @@ class LocalAttachmentStorage implements AttachmentStorage {
     final file = File(candidatePath);
     if (await file.exists()) {
       await file.delete();
+    }
+  }
+
+  @override
+  Future<void> deleteReport(String reportId) async {
+    final root = await _managedRoot();
+    final directory = Directory(p.join(root.path, _safeSegment(reportId)));
+    final rootPath = p.normalize(p.absolute(root.path));
+    final candidatePath = p.normalize(p.absolute(directory.path));
+    if (!p.isWithin(rootPath, candidatePath)) {
+      throw StateError(
+        'Refusing to delete a folder outside managed local storage.',
+      );
+    }
+    if (await directory.exists()) {
+      await directory.delete(recursive: true);
     }
   }
 

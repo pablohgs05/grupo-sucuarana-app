@@ -19,6 +19,36 @@ void main() {
     }
   });
 
+  test('deleteReport removes the whole folder of one report only', () async {
+    var next = 0;
+    final storage = LocalAttachmentStorage(
+      documentsDirectoryProvider: () async => tempDirectory,
+      idFactory: () => 'attachment-${next++}',
+    );
+    final bytes = Uint8List.fromList(<int>[1, 2, 3]);
+    final gone = await storage.persistImage(
+      reportId: 'report-apagar',
+      originalName: 'a.jpg',
+      bytes: bytes,
+    );
+    final kept = await storage.persistImage(
+      reportId: 'report-manter',
+      originalName: 'b.jpg',
+      bytes: bytes,
+    );
+
+    await storage.deleteReport('report-apagar');
+
+    expect(await File(gone.localPath).exists(), isFalse);
+    expect(await File(gone.localPath).parent.parent.exists(), isFalse);
+    expect(await File(kept.localPath).exists(), isTrue);
+    // A missing folder is not an error.
+    await storage.deleteReport('report-apagar');
+    // Path tricks stay inside managed storage.
+    await storage.deleteReport('..');
+    expect(await File(kept.localPath).exists(), isTrue);
+  });
+
   test('persists image bytes under managed report storage', () async {
     final storage = LocalAttachmentStorage(
       documentsDirectoryProvider: () async => tempDirectory,
