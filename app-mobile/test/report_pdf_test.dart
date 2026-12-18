@@ -35,10 +35,13 @@ void main() {
     final report = original.copyWith(
       operationalContent: original.operationalContent.copyWith(
         occurrenceNarrative: List.filled(
-          16,
-          'Narrativa fictícia extensa para exercitar a paginação do relatório. '
-          'PONTUACAO — SETA → EMOJI 👽: todos caracteres do teste devem ser legíveis.',
-        ).join(' '),
+          4,
+          List.filled(
+            4,
+            'Narrativa fictícia extensa para exercitar a paginação do relatório. '
+            'PONTUACAO — SETA → EMOJI 👽: todos caracteres do teste devem ser legíveis.',
+          ).join(' '),
+        ).join('\n\n'),
         developmentNarrative: List.filled(
           8,
           'Atividade fictícia documentada para teste de paginação.',
@@ -102,6 +105,42 @@ void main() {
     expect(bytes.length, greaterThan(1000));
     expect(String.fromCharCodes(bytes.take(4)), '%PDF');
   });
+
+  test('parágrafo único maior que uma página continua na página seguinte',
+      () async {
+    final original = _report();
+    final report = original.copyWith(
+      operationalContent: original.operationalContent.copyWith(
+        occurrenceNarrative: List.filled(
+          300,
+          'Texto fictício ditado em campo sem linha em branco entre frases.',
+        ).join(' '),
+        teams: <OperationalTeam>[
+          OperationalTeam(
+            name: 'Equipe fictícia numerosa',
+            members: List.generate(400, (index) => 'Integrante fictício $index'),
+          ),
+        ],
+      ),
+      attachmentItems: <ReportAttachment>[
+        ReportAttachment(
+          id: 'pdf-att-long',
+          localPath: '/local/ficticio/imagem-longa.png',
+          originalName: 'imagem-longa.png',
+          caption: List.filled(120, 'Legenda fictícia muito longa.').join(' '),
+          managedLocalFile: true,
+        ),
+      ],
+    );
+
+    final bytes = await buildReportPdfBytes(
+      report,
+      attachmentBytesLoader: (_) async =>
+          base64Decode(_fictitiousLandscapePng),
+    ).timeout(const Duration(seconds: 60));
+
+    expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+  });
 }
 
 Report _report() => Report(
@@ -110,6 +149,7 @@ Report _report() => Report(
         title: 'Relatório institucional fictício',
         date: DateTime.utc(2026, 10, 5),
         coordinator: 'Responsável fictício',
+        coordinatorRole: 'Coordenação fictícia de operações',
       ),
       searchTriage: SearchTriage.empty.copyWith(
         metadata: const TriageMetadata(

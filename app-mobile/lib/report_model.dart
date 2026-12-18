@@ -272,22 +272,28 @@ class Identification {
     required this.title,
     required this.date,
     required this.coordinator,
+    this.coordinatorRole = '',
   });
 
   final String title;
   final DateTime date;
   final String coordinator;
 
+  /// Cargo/função de quem assina o relatório (capa e bloco de assinatura).
+  final String coordinatorRole;
+
   Map<String, dynamic> toJson() => {
         'title': title,
         'date': date.toIso8601String(),
         'coordinator': coordinator,
+        'coordinatorRole': coordinatorRole,
       };
 
   factory Identification.fromJson(Map<String, dynamic> json) => Identification(
         title: json['title'] as String? ?? '',
         date: DateTime.parse(json['date'] as String),
         coordinator: json['coordinator'] as String? ?? '',
+        coordinatorRole: json['coordinatorRole'] as String? ?? '',
       );
 }
 

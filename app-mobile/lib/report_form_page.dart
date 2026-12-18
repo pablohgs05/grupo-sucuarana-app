@@ -150,7 +150,8 @@ class _ReportFormPageState extends State<ReportFormPage>
 
   static const _fields = <String, String>{
     'title': 'Título do relatório',
-    'coordinator': 'Coordenação/equipe responsável',
+    'coordinator': 'Responsável pelo relatório (nome)',
+    'coordinatorRole': 'Cargo/função do responsável',
     'location': 'Local da operação',
     'start': 'Início',
     'end': 'Término',
@@ -179,6 +180,7 @@ class _ReportFormPageState extends State<ReportFormPage>
     final values = {
       'title': report?.identification.title,
       'coordinator': report?.identification.coordinator,
+      'coordinatorRole': report?.identification.coordinatorRole,
       'location': report?.operation.location,
       'start': report?.operation.start,
       'end': report?.operation.end,
@@ -340,6 +342,7 @@ class _ReportFormPageState extends State<ReportFormPage>
           title: _text('title'),
           date: _date,
           coordinator: _text('coordinator'),
+          coordinatorRole: _text('coordinatorRole'),
         ),
         searchTriage: _searchTriage,
         operation: Operation(
@@ -657,6 +660,8 @@ class _ReportFormPageState extends State<ReportFormPage>
             _input('title'),
             const SizedBox(height: 12),
             _input('coordinator'),
+            const SizedBox(height: 12),
+            _input('coordinatorRole'),
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Data do relatório'),

@@ -17,7 +17,7 @@ class ReportPdfBranding {
     registrationLine:
         'CNPJ. 00.616.841.0001/28 - Utilidade Pública Lei nº 5.067/97.',
     email: 'OPERACAO.GSOS@SUSSUARANA.ORG.BR',
-    siteLine: 'WWW.SUSSURANA.ORG.BR - WWW.SUCUARANA.ORG.BR',
+    siteLine: 'WWW.SUSSUARANA.ORG.BR – WWW.SUCUARANA.ORG.BR',
   );
 
   final String organization;
@@ -32,6 +32,7 @@ class ReportPdfPlan {
     required this.branding,
     required this.title,
     required this.coordinator,
+    this.coordinatorRole = '',
     required this.location,
     required this.dateLabel,
     required this.monthYearLabel,
@@ -51,6 +52,9 @@ class ReportPdfPlan {
   final ReportPdfBranding branding;
   final String title;
   final String coordinator;
+
+  /// Empty when not filled: the PDF then omits the role line.
+  final String coordinatorRole;
   final String location;
   final String dateLabel;
   final String monthYearLabel;
@@ -78,6 +82,7 @@ class ReportPdfPlan {
       branding: branding,
       title: _value(report.identification.title),
       coordinator: _value(report.identification.coordinator),
+      coordinatorRole: report.identification.coordinatorRole.trim(),
       location: _value(report.operation.location),
       dateLabel: _date(report.identification.date),
       monthYearLabel: _monthYear(report.identification.date),
