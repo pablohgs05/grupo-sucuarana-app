@@ -26,8 +26,11 @@ void main() {
     await tester.pump();
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.text('Grupo Suçuarana'), findsOneWidget);
+    expect(find.text('Suçuarana Relatórios'), findsOneWidget);
     expect(find.text('Novo relatório'), findsOneWidget);
+    expect(find.byTooltip('Relatório de exemplo'), findsOneWidget);
+    expect(find.text('Ver relatório de exemplo'), findsOneWidget);
+    expect(repository.upserts, isEmpty);
     expect(find.text('Nenhum relatório ainda'), findsOneWidget);
   });
 

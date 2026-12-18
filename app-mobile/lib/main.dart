@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'attachment_storage.dart';
+import 'demo_report.dart';
 import 'report_form_page.dart';
 import 'report_model.dart';
 import 'report_pdf.dart';
@@ -34,7 +35,7 @@ class GrupoSucuaranaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Grupo Suçuarana',
+    title: 'Suçuarana Relatórios',
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
       useMaterial3: true,
@@ -180,6 +181,17 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Future<void> _previewDemo() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ReportPdfPreviewPage(
+          report: buildDemoReport(),
+          bytesBuilder: buildDemoReportPdfBytes,
+        ),
+      ),
+    );
+  }
+
   Future<void> _sync() async {
     if (!_developmentSyncEnabled || _syncing) return;
     setState(() => _syncing = true);
@@ -224,8 +236,13 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Grupo Suçuarana'),
+      title: const Text('Suçuarana Relatórios'),
       actions: [
+        IconButton(
+          onPressed: _previewDemo,
+          tooltip: 'Relatório de exemplo',
+          icon: const Icon(Icons.menu_book_outlined),
+        ),
         if (_developmentSyncEnabled && _reports.any(isReportSyncEligible))
           IconButton(
             onPressed: _syncing ? null : _sync,
@@ -261,7 +278,7 @@ class _HomePageState extends State<HomePage> {
             ),
           )
         : _reports.isEmpty
-        ? _EmptyState(onCreate: _edit)
+        ? _EmptyState(onCreate: _edit, onDemo: _previewDemo)
         : ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             children: [
@@ -391,9 +408,10 @@ class _HomeSummary extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onCreate});
+  const _EmptyState({required this.onCreate, required this.onDemo});
 
   final VoidCallback onCreate;
+  final VoidCallback onDemo;
 
   @override
   Widget build(BuildContext context) => Center(
@@ -418,6 +436,12 @@ class _EmptyState extends StatelessWidget {
             onPressed: onCreate,
             icon: const Icon(Icons.add),
             label: const Text('Criar relatório'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: onDemo,
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            label: const Text('Ver relatório de exemplo'),
           ),
         ],
       ),
