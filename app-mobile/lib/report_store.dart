@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'report_model.dart';
+import 'security/local_vault.dart';
 
 abstract interface class ReportRepository {
   Future<List<Report>> load();
@@ -18,8 +19,12 @@ abstract interface class ReportRepository {
 }
 
 class ReportStore implements ReportRepository {
-  ReportStore({DatabaseFactory? factory, this._databasePath})
-    : _databaseFactory = factory ?? databaseFactory;
+  ReportStore({
+    DatabaseFactory? factory,
+    this._databasePath,
+    LocalVault? vault,
+  }) : _databaseFactory = factory ?? databaseFactory,
+       _vault = vault ?? LocalVault.device;
 
   static const _databaseName = 'grupo_sucuarana.db';
   static const _databaseVersion = 1;
@@ -27,7 +32,8 @@ class ReportStore implements ReportRepository {
   static const _table = 'reports';
 
   // Kept only to migrate installations created before SQLite became
-  // the local source of truth. The legacy payload is preserved, except that
+  // the local source of truth. After the rows are encrypted the legacy list
+  // is removed (it held plain reports). Before that, except that
   // a report deleted in the app is also removed from it.
   static const _legacyKey = 'structured_reports';
   static const _legacyMigrationDoneKey =
@@ -35,6 +41,13 @@ class ReportStore implements ReportRepository {
 
   final DatabaseFactory _databaseFactory;
   final String? _databasePath;
+
+  /// Report contents (victims, places, narratives) are stored encrypted in
+  /// `payload_json`. Id, status and dates stay readable for ordering.
+  final LocalVault _vault;
+
+  /// Reports that could not be read in the last [load] (damaged data).
+  int lastLoadDamagedCount = 0;
   Future<Database>? _databaseFuture;
 
   @override
@@ -42,25 +55,38 @@ class ReportStore implements ReportRepository {
     final db = await _open();
     final rows = await db.query(_table, orderBy: 'updated_at DESC');
 
-    return rows
-        .map(
-          (row) => Report.fromJson(
-            Map<String, dynamic>.from(
-              jsonDecode(row['payload_json']! as String) as Map,
-            ),
-          ),
-        )
-        .toList();
+    final jsons = await _vault.decryptTexts([
+      for (final row in rows) row['payload_json']! as String,
+    ]);
+    final reports = <Report>[];
+    var damaged = 0;
+    for (final json in jsons) {
+      try {
+        if (json == null) throw const FormatException('undecryptable');
+        reports.add(
+          Report.fromJson(Map<String, dynamic>.from(jsonDecode(json) as Map)),
+        );
+      } catch (_) {
+        // One damaged row must not hide every other report. It stays in the
+        // database untouched, so nothing is lost if it can be repaired.
+        damaged++;
+      }
+    }
+    lastLoadDamagedCount = damaged;
+    return reports;
   }
 
   @override
   Future<void> save(List<Report> reports) async {
     final db = await _open();
     final incomingIds = reports.map((report) => report.id).toSet();
+    final payloads = <String, String>{
+      for (final report in reports) report.id: await _encryptedPayload(report),
+    };
 
     await db.transaction((transaction) async {
       for (final report in reports) {
-        await _upsertInTransaction(transaction, report);
+        await _upsertInTransaction(transaction, report, payloads[report.id]!);
       }
 
       final storedRows = await transaction.query(_table, columns: const ['id']);
@@ -76,8 +102,9 @@ class ReportStore implements ReportRepository {
   @override
   Future<void> upsert(Report report) async {
     final db = await _open();
+    final payload = await _encryptedPayload(report);
     await db.transaction(
-      (transaction) => _upsertInTransaction(transaction, report),
+      (transaction) => _upsertInTransaction(transaction, report, payload),
     );
   }
 
@@ -121,7 +148,11 @@ class ReportStore implements ReportRepository {
   }
 
   Future<Database> _open() {
-    return _databaseFuture ??= _openDatabase();
+    return _databaseFuture ??= _openDatabase().catchError((Object error) {
+      // Let "try again" really try again (e.g. after a Keystore hiccup).
+      _databaseFuture = null;
+      throw error;
+    });
   }
 
   Future<Database> _openDatabase() async {
@@ -158,6 +189,7 @@ class ReportStore implements ReportRepository {
 
     try {
       await _migrateLegacySharedPreferences(database);
+      await _encryptPlainRows(database);
       return database;
     } catch (_) {
       await database.close();
@@ -182,24 +214,74 @@ class ReportStore implements ReportRepository {
         )
         .toList();
 
+    final payloads = [
+      for (final report in reports) await _encryptedPayload(report),
+    ];
     await database.transaction((transaction) async {
-      for (final report in reports) {
+      for (var i = 0; i < reports.length; i++) {
         await transaction.insert(
           _table,
-          _insertValues(report),
+          _insertValues(reports[i], payloads[i]),
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
       }
     });
 
-    // Mark the migration as complete, but keep the old data untouched. This
-    // prevents stale legacy rows from being reintroduced on later startups.
+    // Mark the migration as complete. This prevents stale legacy rows from
+    // being reintroduced on later startups.
     await preferences.setBool(_legacyMigrationDoneKey, true);
   }
+
+  /// Encrypts rows written before encryption existed, then removes the
+  /// plain copies: the old SharedPreferences list, the write-ahead log and
+  /// the free pages of the database file.
+  Future<void> _encryptPlainRows(Database database) async {
+    final rows = await database.query(
+      _table,
+      columns: const ['id', 'payload_json'],
+      where: "payload_json NOT LIKE 'gsv1:%'",
+    );
+    final preferences = await SharedPreferences.getInstance();
+    final legacy = preferences.getStringList(_legacyKey);
+    if (rows.isEmpty && (legacy == null || legacy.isEmpty)) return;
+
+    final encrypted = <String, (String, String)>{
+      for (final row in rows)
+        row['id']! as String: (
+          row['payload_json']! as String,
+          await _vault.encryptText(row['payload_json']! as String),
+        ),
+    };
+    await database.transaction((transaction) async {
+      for (final entry in encrypted.entries) {
+        // Only if the row was not rewritten meanwhile.
+        await transaction.update(
+          _table,
+          {'payload_json': entry.value.$2},
+          where: 'id = ? AND payload_json = ?',
+          whereArgs: [entry.key, entry.value.$1],
+        );
+      }
+    });
+    try {
+      await database.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+      await database.execute('VACUUM');
+    } catch (_) {}
+
+    // Every legacy report is in SQLite now (migrated above), encrypted.
+    if (preferences.getBool(_legacyMigrationDoneKey) == true &&
+        legacy != null) {
+      await preferences.remove(_legacyKey);
+    }
+  }
+
+  Future<String> _encryptedPayload(Report report) =>
+      _vault.encryptText(jsonEncode(report.toJson()));
 
   Future<void> _upsertInTransaction(
     Transaction transaction,
     Report report,
+    String payload,
   ) async {
     final existing = await transaction.query(
       _table,
@@ -210,23 +292,23 @@ class ReportStore implements ReportRepository {
     );
 
     if (existing.isEmpty) {
-      await transaction.insert(_table, _insertValues(report));
+      await transaction.insert(_table, _insertValues(report, payload));
       return;
     }
 
     await transaction.update(
       _table,
-      _updateValues(report),
+      _updateValues(report, payload),
       where: 'id = ?',
       whereArgs: [report.id],
     );
   }
 
-  Map<String, Object?> _insertValues(Report report) {
+  Map<String, Object?> _insertValues(Report report, String payload) {
     return {
       'id': report.id,
       'schema_version': _reportSchemaVersion,
-      'payload_json': jsonEncode(report.toJson()),
+      'payload_json': payload,
       // This column remains the transport/sync status for database v1.
       // Report lifecycle is persisted independently inside payload_json.
       'status': report.syncStatus.name,
@@ -235,10 +317,10 @@ class ReportStore implements ReportRepository {
     };
   }
 
-  Map<String, Object?> _updateValues(Report report) {
+  Map<String, Object?> _updateValues(Report report, String payload) {
     return {
       'schema_version': _reportSchemaVersion,
-      'payload_json': jsonEncode(report.toJson()),
+      'payload_json': payload,
       'status': report.syncStatus.name,
       'updated_at': report.updatedAt.toUtc().toIso8601String(),
     };

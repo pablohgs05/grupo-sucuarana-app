@@ -11,6 +11,7 @@ import 'report_model.dart';
 import 'report_pdf.dart';
 import 'report_pdf_preview_page.dart';
 import 'report_store.dart';
+import 'security/local_vault.dart';
 import 'report_sync.dart';
 
 export 'report_form_page.dart';
@@ -77,6 +78,13 @@ class _HomePageState extends State<HomePage> {
       clearSharedReportPdfs(olderThan: sharedPdfGracePeriod);
     }
     _reload();
+    // Photos saved before encryption existed get encrypted (and lose their
+    // metadata) in the background.
+    final attachments = _attachments;
+    if (widget.attachmentStorage == null &&
+        attachments is LocalAttachmentStorage) {
+      attachments.encryptExistingFiles().catchError((Object _) => 0);
+    }
   }
 
   Future<void> _reload() async {
@@ -90,6 +98,25 @@ class _HomePageState extends State<HomePage> {
         _reports = sortedReports;
         _loading = false;
         _loadError = null;
+      });
+      final store = _store;
+      if (store is ReportStore && store.lastLoadDamagedCount > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${store.lastLoadDamagedCount} relatório(s) não puderam ser '
+              'lidos e foram mantidos sem alteração.',
+            ),
+          ),
+        );
+      }
+    } on VaultKeyUnavailable {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = 'A chave que protege os relatórios deste aparelho não '
+            'foi encontrada. Não desinstale nem limpe os dados do app: '
+            'procure quem cuida do aplicativo.';
       });
     } catch (_) {
       if (!mounted) return;

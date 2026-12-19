@@ -33,7 +33,7 @@
 - [x] Foto pela câmera do app e remoção de GPS/metadados no anexo e no PDF.
 - [x] Bloqueio de print na build de release.
 - [ ] Identificador definitivo, chave de assinatura e build de release assinada.
-- [ ] Criptografia do banco e das fotos no aparelho.
+- [x] Criptografia do banco e das fotos no aparelho (AES-256-GCM, chave no Android Keystore).
 - [ ] Senha/digital para abrir o app.
 - [ ] Registro oficial em caso de perda do aparelho.
 

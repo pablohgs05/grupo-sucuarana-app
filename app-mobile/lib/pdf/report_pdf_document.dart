@@ -1,9 +1,9 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../attachment_storage.dart';
 import '../report_attachment.dart';
 import 'report_pdf_plan.dart';
 import 'report_pdf_fonts.dart';
@@ -13,19 +13,8 @@ import 'report_pdf_text.dart';
 typedef ReportAttachmentBytesLoader =
     Future<Uint8List?> Function(ReportAttachment attachment);
 
-Future<Uint8List?> loadLocalReportAttachment(
-  ReportAttachment attachment,
-) async {
-  if (attachment.localPath.trim().isEmpty) return null;
-
-  try {
-    final file = File(attachment.localPath);
-    if (!await file.exists()) return null;
-    return await file.readAsBytes();
-  } catch (_) {
-    return null;
-  }
-}
+Future<Uint8List?> loadLocalReportAttachment(ReportAttachment attachment) =>
+    loadAttachmentBytes(attachment);
 
 // Colors sampled from the institutional model document.
 const _olive = PdfColor.fromInt(0xFF4F6228);
