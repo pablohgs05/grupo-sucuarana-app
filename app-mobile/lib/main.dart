@@ -44,16 +44,18 @@ class GrupoSucuaranaApp extends StatelessWidget {
   final DeviceAuthenticator? deviceAuthenticator;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) {
+    final authenticator = deviceAuthenticator ??
+        (!kIsWeb && Platform.isAndroid ? _deviceAuthenticator : null);
+    final app = _buildApp();
+    if (authenticator == null) return app;
+    return AppLockGate(authenticator: authenticator, child: app);
+  }
+
+  Widget _buildApp() => MaterialApp(
     title: 'Suçuarana Relatórios',
-    builder: (context, child) {
-      final authenticator = deviceAuthenticator ??
-          (!kIsWeb && Platform.isAndroid ? _deviceAuthenticator : null);
-      if (authenticator == null || child == null) {
-        return child ?? const SizedBox.shrink();
-      }
-      return AppLockGate(authenticator: authenticator, child: child);
-    },
+    builder: (context, child) =>
+        AppLockOverlay(child: child ?? const SizedBox.shrink()),
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
       useMaterial3: true,

@@ -49,8 +49,12 @@ class LocalDeviceAuthenticator implements DeviceAuthenticator {
   }
 }
 
-/// Covers the whole app until the phone owner unlocks it: on start, and
-/// again after the app spent more than [lockAfter] in the background.
+/// Locks the app until the phone owner unlocks it: on start, and again
+/// after the app spent more than [lockAfter] in the background.
+///
+/// Place it ABOVE [MaterialApp] (so it sees the system Back button before
+/// the app's Navigator does) and put [AppLockOverlay] in
+/// `MaterialApp.builder` to draw the lock screen over every route.
 /// The app below stays alive, so a report being filled in is not lost.
 class AppLockGate extends StatefulWidget {
   const AppLockGate({
@@ -73,12 +77,14 @@ class AppLockGate extends StatefulWidget {
 class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   bool _locked = true;
   bool _asking = false;
+  bool _covered = false;
   UnlockResult? _last;
   DateTime? _backgroundSince;
 
   @override
   void initState() {
     super.initState();
+    // Added before MaterialApp's own observer, so Back is seen here first.
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _unlock());
   }
@@ -89,9 +95,17 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// While locked, Back must not pop routes or leave the report form.
+  @override
+  Future<bool> didPopRoute() async => _locked;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
+      case AppLifecycleState.inactive:
+        // Cover the content before the system takes its snapshot and before
+        // the next resume, so the report never flashes on screen.
+        if (!_locked && !_asking && !_covered) setState(() => _covered = true);
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
         // The unlock prompt itself sends the app to the background briefly.
@@ -102,16 +116,24 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
         if (!_locked &&
             since != null &&
             widget.clock().difference(since) > widget.lockAfter) {
-          setState(() {
-            _locked = true;
-            _last = null;
-          });
+          _lock();
+          _unlock();
+        } else if (_locked && _last == UnlockResult.noScreenLock) {
+          // The owner may have just set a screen lock in the settings.
           _unlock();
         }
-      case AppLifecycleState.inactive:
+        if (_covered) setState(() => _covered = false);
       case AppLifecycleState.detached:
         break;
     }
+  }
+
+  void _lock() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _locked = true;
+      _last = null;
+    });
   }
 
   Future<void> _unlock() async {
@@ -129,21 +151,78 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void _continueWithoutLock() => setState(() => _locked = false);
 
   @override
+  Widget build(BuildContext context) => _AppLockScope(
+    locked: _locked,
+    covered: _covered,
+    asking: _asking,
+    last: _last,
+    onUnlock: _unlock,
+    onContinueWithoutLock: _continueWithoutLock,
+    child: widget.child,
+  );
+}
+
+class _AppLockScope extends InheritedWidget {
+  const _AppLockScope({
+    required this.locked,
+    required this.covered,
+    required this.asking,
+    required this.last,
+    required this.onUnlock,
+    required this.onContinueWithoutLock,
+    required super.child,
+  });
+
+  final bool locked;
+  final bool covered;
+  final bool asking;
+  final UnlockResult? last;
+  final VoidCallback onUnlock;
+  final VoidCallback onContinueWithoutLock;
+
+  @override
+  bool updateShouldNotify(_AppLockScope old) =>
+      locked != old.locked ||
+      covered != old.covered ||
+      asking != old.asking ||
+      last != old.last;
+}
+
+/// Draws the lock screen (or a blank cover while the app is leaving the
+/// screen) over the app. Use it in `MaterialApp.builder` under an
+/// [AppLockGate]; without a gate it shows the app as is.
+class AppLockOverlay extends StatelessWidget {
+  const AppLockOverlay({super.key, required this.child});
+
+  final Widget child;
+
+  @override
   Widget build(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<_AppLockScope>();
+    if (scope == null) return child;
+    final hidden = scope.locked || scope.covered;
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Hidden from screen readers and taps while locked.
-        ExcludeSemantics(
-          excluding: _locked,
-          child: AbsorbPointer(absorbing: _locked, child: widget.child),
+        // No taps, keys, focus or screen reader while hidden.
+        ExcludeFocus(
+          excluding: hidden,
+          child: ExcludeSemantics(
+            excluding: hidden,
+            child: AbsorbPointer(absorbing: hidden, child: child),
+          ),
         ),
-        if (_locked)
+        if (scope.locked)
           _LockScreen(
-            asking: _asking,
-            last: _last,
-            onUnlock: _unlock,
-            onContinueWithoutLock: _continueWithoutLock,
+            asking: scope.asking,
+            last: scope.last,
+            onUnlock: scope.onUnlock,
+            onContinueWithoutLock: scope.onContinueWithoutLock,
+          )
+        else if (scope.covered)
+          ColoredBox(
+            key: const ValueKey('app-privacy-cover'),
+            color: Theme.of(context).colorScheme.surface,
           ),
       ],
     );
@@ -195,19 +274,20 @@ class _LockScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(message, textAlign: TextAlign.center),
                 const SizedBox(height: 24),
-                if (!noLock)
-                  FilledButton.icon(
-                    key: const ValueKey('app-unlock'),
-                    onPressed: asking ? null : onUnlock,
-                    icon: const Icon(Icons.lock_open),
-                    label: const Text('Desbloquear'),
-                  )
-                else
+                FilledButton.icon(
+                  key: const ValueKey('app-unlock'),
+                  onPressed: asking ? null : onUnlock,
+                  icon: const Icon(Icons.lock_open),
+                  label: Text(noLock ? 'Tentar de novo' : 'Desbloquear'),
+                ),
+                if (noLock) ...[
+                  const SizedBox(height: 8),
                   OutlinedButton(
                     key: const ValueKey('app-continue-without-lock'),
                     onPressed: onContinueWithoutLock,
                     child: const Text('Continuar mesmo assim'),
                   ),
+                ],
               ],
             ),
           ),

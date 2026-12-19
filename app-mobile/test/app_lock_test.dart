@@ -14,14 +14,34 @@ class _FakeAuth implements DeviceAuthenticator {
 }
 
 Widget _app(DeviceAuthenticator auth, {DateTime Function()? clock}) =>
-    MaterialApp(
-      builder: (context, child) => AppLockGate(
-        authenticator: auth,
-        clock: clock ?? DateTime.now,
-        child: child!,
+    AppLockGate(
+      authenticator: auth,
+      clock: clock ?? DateTime.now,
+      child: MaterialApp(
+        builder: (context, child) => AppLockOverlay(child: child!),
+        home: const _Home(),
       ),
-      home: const Scaffold(body: Text('RELATORIO-SIGILOSO')),
     );
+
+class _Home extends StatelessWidget {
+  const _Home();
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Column(
+          children: [
+            const Text('RELATORIO-SIGILOSO'),
+            ElevatedButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const Scaffold(body: Text('FORMULARIO')),
+                ),
+              ),
+              child: const Text('abrir'),
+            ),
+          ],
+        ),
+      );
+}
 
 void main() {
   testWidgets('pede desbloqueio ao abrir e libera quando dá certo',
@@ -104,5 +124,58 @@ void main() {
     await tester.pumpAndSettle();
     // Still mounted under the lock screen, but not tappable.
     expect(find.text('RELATORIO-SIGILOSO', skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('Voltar não fecha telas enquanto está trancado', (tester) async {
+    var now = DateTime(2026, 12, 19, 10);
+    final auth = _FakeAuth([UnlockResult.unlocked, UnlockResult.failed]);
+    await tester.pumpWidget(_app(auth, clock: () => now));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(find.text('FORMULARIO'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    now = now.add(const Duration(minutes: 5));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('app-lock-screen')), findsOneWidget);
+
+    final handled = await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(handled, isTrue);
+    expect(find.text('FORMULARIO', skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('cobre o conteúdo ao sair de cena', (tester) async {
+    final auth = _FakeAuth([UnlockResult.unlocked]);
+    await tester.pumpWidget(_app(auth));
+    await tester.pumpAndSettle();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('app-privacy-cover')), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('app-privacy-cover')), findsNothing);
+  });
+
+  testWidgets('sem bloqueio de tela: tenta de novo ao voltar', (tester) async {
+    final auth = _FakeAuth([UnlockResult.noScreenLock, UnlockResult.unlocked]);
+    await tester.pumpWidget(_app(auth));
+    await tester.pumpAndSettle();
+    expect(find.text('Tentar de novo'), findsOneWidget);
+
+    // Owner went to the settings, set a PIN and came back.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(auth.calls, 2);
+    expect(find.byKey(const ValueKey('app-lock-screen')), findsNothing);
   });
 }
