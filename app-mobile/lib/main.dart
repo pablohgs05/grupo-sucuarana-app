@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import 'report_model.dart';
 import 'report_pdf.dart';
 import 'report_pdf_preview_page.dart';
 import 'report_store.dart';
+import 'security/app_lock.dart';
 import 'security/local_vault.dart';
 import 'report_sync.dart';
 
@@ -24,19 +26,34 @@ const bool _developmentSyncEnabled =
 
 void main() => runApp(const GrupoSucuaranaApp());
 
+final _deviceAuthenticator = LocalDeviceAuthenticator();
+
 class GrupoSucuaranaApp extends StatelessWidget {
   const GrupoSucuaranaApp({
     super.key,
     this.reportRepository,
     this.attachmentStorage,
+    this.deviceAuthenticator,
   });
 
   final ReportRepository? reportRepository;
   final AttachmentStorage? attachmentStorage;
 
+  /// Locks the app behind the phone's PIN/fingerprint. On by default on
+  /// Android; off elsewhere (tests, desktop) unless one is given.
+  final DeviceAuthenticator? deviceAuthenticator;
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Suçuarana Relatórios',
+    builder: (context, child) {
+      final authenticator = deviceAuthenticator ??
+          (!kIsWeb && Platform.isAndroid ? _deviceAuthenticator : null);
+      if (authenticator == null || child == null) {
+        return child ?? const SizedBox.shrink();
+      }
+      return AppLockGate(authenticator: authenticator, child: child);
+    },
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
       useMaterial3: true,
