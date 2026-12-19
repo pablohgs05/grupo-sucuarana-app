@@ -18,7 +18,12 @@ class SecureVaultKeyStore implements VaultKeyStore {
   const SecureVaultKeyStore();
 
   static const _keyName = 'local_vault_key_v1';
-  static const _storage = FlutterSecureStorage();
+  // resetOnError defaults to true: on any Keystore hiccup the plugin would
+  // delete the stored key, and every report would become unreadable. A read
+  // error must surface as an error and be retried, never erase the key.
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: false),
+  );
 
   @override
   Future<String?> read() => _storage.read(key: _keyName);
@@ -70,6 +75,9 @@ class VaultDataCorrupted implements Exception {
 /// Plain data written before encryption existed is still readable, and is
 /// re-encrypted by the migrations in the store and attachment storage.
 class LocalVault {
+  /// Use [LocalVault.device] in the app: two vaults racing on first run
+  /// could each create a different key.
+  @visibleForTesting
   LocalVault({VaultKeyStore? keyStore, VaultKeyMarker? marker})
       : _keyStore = keyStore ?? const SecureVaultKeyStore(),
         _marker = marker ?? const PreferencesVaultKeyMarker();
@@ -81,6 +89,7 @@ class LocalVault {
         _marker = _MemoryMarker(true);
 
   /// The vault used by the app on the device.
+  // ignore: invalid_use_of_visible_for_testing_member
   static final LocalVault device = LocalVault();
 
   static const _magic = <int>[0x47, 0x53, 0x56, 0x31]; // GSV1
@@ -159,6 +168,14 @@ class LocalVault {
     }
   }
 
+  /// Decrypts many database values off the UI isolate. A value that fails
+  /// comes back as null so one damaged report does not hide the others.
+  Future<List<String?>> decryptTexts(List<String> values) async {
+    if (!values.any(isEncryptedText)) return values;
+    final key = await _loadKey();
+    return compute(_decryptTextsSync, (key: key, values: values));
+  }
+
   Future<String> encryptText(String plain) async {
     final key = await _loadKey();
     final bytes = _encryptSync(
@@ -183,6 +200,29 @@ class LocalVault {
       throw const VaultDataCorrupted();
     }
   }
+}
+
+List<String?> _decryptTextsSync(({Uint8List key, List<String> values}) input) {
+  return [
+    for (final value in input.values)
+      if (!LocalVault.isEncryptedText(value))
+        value
+      else
+        () {
+          try {
+            return utf8.decode(
+              _decryptSync((
+                key: input.key,
+                data: base64Decode(
+                  value.substring(LocalVault._textPrefix.length),
+                ),
+              )),
+            );
+          } catch (_) {
+            return null;
+          }
+        }(),
+  ];
 }
 
 Uint8List _encryptSync(({Uint8List key, Uint8List data}) input) {

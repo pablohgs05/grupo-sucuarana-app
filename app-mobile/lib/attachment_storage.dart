@@ -141,24 +141,44 @@ class LocalAttachmentStorage implements AttachmentStorage {
   Future<int> encryptExistingFiles() async {
     final root = await _managedRoot();
     if (!await root.exists()) return 0;
-    var migrated = 0;
+    final files = <File>[];
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       if (entity.path.endsWith(_tmpSuffix)) {
-        // Leftover of an interrupted write; the original is untouched.
+        // Leftover of an interrupted write (the original is untouched).
+        // Recent ones may belong to a save happening right now.
         try {
-          await entity.delete();
+          final age = DateTime.now().difference(await entity.lastModified());
+          if (age > const Duration(minutes: 10)) await entity.delete();
         } catch (_) {}
         continue;
       }
+      files.add(entity);
+    }
+
+    var migrated = 0;
+    for (final file in files) {
       try {
-        final bytes = await entity.readAsBytes();
+        final bytes = await file.readAsBytes();
         if (LocalVault.isEncrypted(bytes)) continue;
-        final cleaned = await _imageCleaner(bytes);
-        final sealed = await _vault.encrypt(cleaned.bytes);
+        Uint8List clean;
+        try {
+          final cleaned = await _imageCleaner(bytes);
+          clean = cleaned.isClean ? cleaned.bytes : bytes;
+        } catch (_) {
+          clean = bytes; // still encrypt it; never leave it in plain text
+        }
+        final sealed = await _vault.encrypt(clean);
         // The report may have been deleted meanwhile: do not bring it back.
-        if (!await entity.exists()) continue;
-        await _writeAtomically(entity, sealed);
+        if (!await file.exists()) continue;
+        await _writeAtomically(file, sealed);
+        if (!await file.parent.exists()) {
+          // Deleted during the write: remove the orphan we just created.
+          try {
+            await file.delete();
+          } catch (_) {}
+          continue;
+        }
         migrated++;
       } on VaultKeyUnavailable {
         rethrow;
@@ -216,6 +236,10 @@ Future<Uint8List?> loadAttachmentBytes(
     final file = File(attachment.localPath);
     if (!await file.exists()) return null;
     return await (vault ?? LocalVault.device).decrypt(await file.readAsBytes());
+  } on VaultKeyUnavailable {
+    rethrow; // the PDF must not silently go out without its photos
+  } on VaultDataCorrupted {
+    rethrow;
   } catch (_) {
     return null;
   }

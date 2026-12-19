@@ -45,6 +45,9 @@ class ReportStore implements ReportRepository {
   /// Report contents (victims, places, narratives) are stored encrypted in
   /// `payload_json`. Id, status and dates stay readable for ordering.
   final LocalVault _vault;
+
+  /// Reports that could not be read in the last [load] (damaged data).
+  int lastLoadDamagedCount = 0;
   Future<Database>? _databaseFuture;
 
   @override
@@ -52,13 +55,24 @@ class ReportStore implements ReportRepository {
     final db = await _open();
     final rows = await db.query(_table, orderBy: 'updated_at DESC');
 
+    final jsons = await _vault.decryptTexts([
+      for (final row in rows) row['payload_json']! as String,
+    ]);
     final reports = <Report>[];
-    for (final row in rows) {
-      final json = await _vault.decryptText(row['payload_json']! as String);
-      reports.add(
-        Report.fromJson(Map<String, dynamic>.from(jsonDecode(json) as Map)),
-      );
+    var damaged = 0;
+    for (final json in jsons) {
+      try {
+        if (json == null) throw const FormatException('undecryptable');
+        reports.add(
+          Report.fromJson(Map<String, dynamic>.from(jsonDecode(json) as Map)),
+        );
+      } catch (_) {
+        // One damaged row must not hide every other report. It stays in the
+        // database untouched, so nothing is lost if it can be repaired.
+        damaged++;
+      }
     }
+    lastLoadDamagedCount = damaged;
     return reports;
   }
 
@@ -134,7 +148,11 @@ class ReportStore implements ReportRepository {
   }
 
   Future<Database> _open() {
-    return _databaseFuture ??= _openDatabase();
+    return _databaseFuture ??= _openDatabase().catchError((Object error) {
+      // Let "try again" really try again (e.g. after a Keystore hiccup).
+      _databaseFuture = null;
+      throw error;
+    });
   }
 
   Future<Database> _openDatabase() async {
@@ -227,19 +245,21 @@ class ReportStore implements ReportRepository {
     final legacy = preferences.getStringList(_legacyKey);
     if (rows.isEmpty && (legacy == null || legacy.isEmpty)) return;
 
-    final encrypted = <String, String>{
+    final encrypted = <String, (String, String)>{
       for (final row in rows)
-        row['id']! as String: await _vault.encryptText(
+        row['id']! as String: (
           row['payload_json']! as String,
+          await _vault.encryptText(row['payload_json']! as String),
         ),
     };
     await database.transaction((transaction) async {
       for (final entry in encrypted.entries) {
+        // Only if the row was not rewritten meanwhile.
         await transaction.update(
           _table,
-          {'payload_json': entry.value},
-          where: 'id = ?',
-          whereArgs: [entry.key],
+          {'payload_json': entry.value.$2},
+          where: 'id = ? AND payload_json = ?',
+          whereArgs: [entry.key, entry.value.$1],
         );
       }
     });

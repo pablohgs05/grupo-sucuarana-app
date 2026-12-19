@@ -157,6 +157,38 @@ void main() {
       }
     });
 
+    test('um relatório danificado não esconde os outros', () async {
+      final path = '${temp.path}/rel.db';
+      final store = ReportStore(
+        factory: databaseFactoryFfi,
+        databasePath: path,
+        vault: vault,
+      );
+      await store.upsert(Report.fromJson(_minimalReportJson));
+      await store.upsert(
+        Report.fromJson({..._minimalReportJson, 'id': 'r-estragado'}),
+      );
+      await store.close();
+      final db = await databaseFactoryFfi.openDatabase(path);
+      await db.update(
+        'reports',
+        {'payload_json': 'gsv1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'},
+        where: 'id = ?',
+        whereArgs: ['r-estragado'],
+      );
+      await db.close();
+
+      final reopened = ReportStore(
+        factory: databaseFactoryFfi,
+        databasePath: path,
+        vault: vault,
+      );
+      final loaded = await reopened.load();
+      await reopened.close();
+      expect(loaded.map((r) => r.id), ['r-migracao']);
+      expect(reopened.lastLoadDamagedCount, 1);
+    });
+
     test('fotos antigas são cifradas e perdem o GPS', () async {
       final storage = LocalAttachmentStorage(
         documentsDirectoryProvider: () async => temp,
@@ -168,7 +200,11 @@ void main() {
       source.exif.gpsIfd.gpsLatitude = -23.55;
       final photo = Uint8List.fromList(img.encodeJpg(source));
       final file = File('${dir.path}/antiga.jpg')..writeAsBytesSync(photo);
-      File('${dir.path}/meio.jpg.tmp').writeAsBytesSync([1, 2, 3]);
+      File('${dir.path}/meio.jpg.tmp')
+        ..writeAsBytesSync([1, 2, 3])
+        ..setLastModifiedSync(DateTime.now().subtract(const Duration(hours: 1)));
+      // A temporary file being written right now must be left alone.
+      final busy = File('${dir.path}/agora.jpg.tmp')..writeAsBytesSync([4]);
 
       expect(await storage.encryptExistingFiles(), 1);
       expect(await storage.encryptExistingFiles(), 0); // idempotent
@@ -176,6 +212,7 @@ void main() {
       final stored = await file.readAsBytes();
       expect(LocalVault.isEncrypted(stored), isTrue);
       expect(File('${dir.path}/meio.jpg.tmp').existsSync(), isFalse);
+      expect(busy.existsSync(), isTrue);
 
       final read = await loadAttachmentBytes(
         ReportAttachment(

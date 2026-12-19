@@ -99,6 +99,17 @@ class _HomePageState extends State<HomePage> {
         _loading = false;
         _loadError = null;
       });
+      final store = _store;
+      if (store is ReportStore && store.lastLoadDamagedCount > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${store.lastLoadDamagedCount} relatório(s) não puderam ser '
+              'lidos e foram mantidos sem alteração.',
+            ),
+          ),
+        );
+      }
     } on VaultKeyUnavailable {
       if (!mounted) return;
       setState(() {
