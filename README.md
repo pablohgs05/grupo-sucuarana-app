@@ -81,6 +81,7 @@ Verificação completa:
 - [Setup detalhado no Windows](docs/06-setup-windows.md)
 - [Segurança e LGPD](docs/07-seguranca-lgpd.md)
 - [Contribuição](CONTRIBUTING.md)
+- [Assinatura e versão de release](docs/13-assinatura-e-release.md)
 - [Status atual](STATUS.md)
 - [Changelog](CHANGELOG.md)
 

@@ -1,4 +1,4 @@
-package com.example.grupo_sucuarana_app
+package br.org.sucuarana.relatorios
 
 import android.content.pm.ApplicationInfo
 import android.os.Bundle

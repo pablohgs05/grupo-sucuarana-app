@@ -25,8 +25,9 @@
 
 ## Falta para a 1.0
 
-- Identificador definitivo do app (hoje `com.example...`), chave de assinatura
-  própria e build de release assinada.
+- Gerar a chave de assinatura e cadastrar os segredos no GitHub
+  (`docs/13-assinatura-e-release.md`). O identificador definitivo
+  (`br.org.sucuarana.relatorios`) e o workflow de release assinada já existem.
 - Definir o registro oficial em caso de perda do aparelho (por exemplo: o PDF
   entregue é o registro oficial).
 - Validação em Android real (M10, `docs/08-validacao-android-m10.md`).

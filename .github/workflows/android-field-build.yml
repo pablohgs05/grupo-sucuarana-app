@@ -63,7 +63,7 @@ jobs:
       - name: Prepare field-test artifact
         shell: bash
         run: |
-          short_sha="${GITHUB_SHA::7}"
+          short_sha="${FIELD_SHA::7}"
           cp build/app/outputs/flutter-apk/app-debug.apk             "$RUNNER_TEMP/grupo-sucuarana-m10-${short_sha}.apk"
 
       - name: Upload Android field-test APK
