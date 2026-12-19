@@ -3,9 +3,9 @@ package com.example.grupo_sucuarana_app
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.view.WindowManager
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Reports hold victims' data: in release builds block screenshots,
         // screen recording, casting to non-secure displays and the preview

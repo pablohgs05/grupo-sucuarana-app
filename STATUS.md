@@ -19,13 +19,14 @@
 - Relatórios e fotos cifrados no aparelho (AES-256-GCM). A chave fica no
   Android Keystore (`flutter_secure_storage`). Dados de versões anteriores são
   cifrados na primeira abertura, e a cópia antiga em texto é removida.
+- App trancado com a digital/PIN do próprio aparelho ao abrir e depois de
+  2 minutos em segundo plano. Aparelho sem bloqueio de tela recebe um aviso.
 - CI com análise e testes Flutter e testes do backend.
 
 ## Falta para a 1.0
 
 - Identificador definitivo do app (hoje `com.example...`), chave de assinatura
   própria e build de release assinada.
-- Senha/digital para abrir o app.
 - Definir o registro oficial em caso de perda do aparelho (por exemplo: o PDF
   entregue é o registro oficial).
 - Validação em Android real (M10, `docs/08-validacao-android-m10.md`).

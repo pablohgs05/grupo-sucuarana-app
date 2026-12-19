@@ -47,3 +47,9 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // The fingerprint/PIN prompt (local_auth) needs an AppCompat theme to
+    // avoid crashes on Android 7 (minSdk 24).
+    implementation("androidx.appcompat:appcompat:1.7.1")
+}

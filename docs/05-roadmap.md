@@ -34,7 +34,7 @@
 - [x] Bloqueio de print na build de release.
 - [ ] Identificador definitivo, chave de assinatura e build de release assinada.
 - [x] Criptografia do banco e das fotos no aparelho (AES-256-GCM, chave no Android Keystore).
-- [ ] Senha/digital para abrir o app.
+- [x] Senha/digital para abrir o app (bloqueio do próprio aparelho, de novo após 2 min fora).
 - [ ] Registro oficial em caso de perda do aparelho.
 
 ## Estado atual do M10

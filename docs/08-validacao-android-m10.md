@@ -118,6 +118,7 @@ Em caso de FAIL, registrar apenas:
 | M10-20 | Foto sem localização | Com a localização da câmera ligada, anexar uma foto e compartilhar o PDF para o próprio computador. Conferir a imagem com um leitor de EXIF. | Nem o anexo nem o PDF trazem GPS, modelo do aparelho ou data da foto. | |
 | M10-21 | Bloqueio de print | Só na build de release: tentar tirar print e abrir a lista de apps recentes. | Print bloqueado e a prévia do app aparece em branco. Nas builds de teste o print continua liberado. | |
 | M10-22 | Atualização sem perda | Com relatórios e fotos criados na versão anterior, instalar a nova versão por cima (sem desinstalar) e abrir. | Todos os relatórios e fotos continuam lá, e o PDF sai igual. | |
+| M10-23 | Bloqueio do app | Abrir o app; depois sair por mais de 2 minutos e voltar; repetir saindo por menos de 2 minutos (por exemplo, tirando uma foto). | Pede digital/PIN do aparelho ao abrir e depois da ausência longa; não pede na ausência curta; o rascunho em andamento continua lá. | |
 
 ## Reteste de estabilização offline (APK após PR #52)
 
@@ -195,7 +196,7 @@ oficial aprovado.
 
 M10 pode ser considerado aprovado quando:
 
-1. M10-01 a M10-22 estiverem PASS, exceto itens realmente N/A/BLOCKED com
+1. M10-01 a M10-23 estiverem PASS, exceto itens realmente N/A/BLOCKED com
    justificativa;
 2. não existir perda reproduzível de relatório ou anexo em fechamento, force
    stop ou reinicialização;
