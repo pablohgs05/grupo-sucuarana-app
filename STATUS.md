@@ -16,13 +16,15 @@
 - Backup automático do Android desligado (os dados não vão para a conta Google).
 - Bloqueio de print e gravação de tela na build de release (as builds de teste
   continuam permitindo print para relatar problemas).
+- Relatórios e fotos cifrados no aparelho (AES-256-GCM). A chave fica no
+  Android Keystore (`flutter_secure_storage`). Dados de versões anteriores são
+  cifrados na primeira abertura, e a cópia antiga em texto é removida.
 - CI com análise e testes Flutter e testes do backend.
 
 ## Falta para a 1.0
 
 - Identificador definitivo do app (hoje `com.example...`), chave de assinatura
   própria e build de release assinada.
-- Criptografia do banco e das fotos no aparelho.
 - Senha/digital para abrir o app.
 - Definir o registro oficial em caso de perda do aparelho (por exemplo: o PDF
   entregue é o registro oficial).

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:grupo_sucuarana_app/security/local_vault.dart';
 import 'package:grupo_sucuarana_app/operational_report.dart';
 import 'package:grupo_sucuarana_app/report_attachment.dart';
 import 'package:grupo_sucuarana_app/report_model.dart';
@@ -10,6 +11,8 @@ import 'package:grupo_sucuarana_app/search_triage.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+final _vault = LocalVault.withKey(List<int>.filled(32, 7));
 
 void main() {
   sqfliteFfiInit();
@@ -34,6 +37,7 @@ void main() {
   test('delete removes only the chosen report', () async {
     final store = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     final first = _fakeReport();
@@ -58,6 +62,7 @@ void main() {
       });
       final store = ReportStore(
         factory: databaseFactoryFfi,
+      vault: _vault,
         databasePath: databasePath,
       );
 
@@ -66,14 +71,17 @@ void main() {
       await store.close();
 
       expect(loaded.map((report) => report.id), <String>['outro-ficticio']);
+      // The plain legacy copy is gone after encryption (see below).
       final preferences = await SharedPreferences.getInstance();
-      expect(preferences.getStringList('structured_reports'), [secondJson]);
+      expect(preferences.getStringList('structured_reports'), isNull);
+      expect(secondJson, isNotEmpty);
     },
   );
 
   test('database overwrites deleted content (secure_delete on)', () async {
     final store = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     final secret = _fakeReport(title: 'TEXTO-SIGILOSO-FICTICIO');
@@ -90,6 +98,7 @@ void main() {
 
     final firstStore = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     await firstStore.save([report]);
@@ -97,6 +106,7 @@ void main() {
 
     final reopenedStore = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     final loaded = await reopenedStore.load();
@@ -138,6 +148,7 @@ void main() {
 
     final firstStore = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     await firstStore.upsert(report);
@@ -145,6 +156,7 @@ void main() {
 
     final reopenedStore = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     final loaded = await reopenedStore.load();
@@ -188,6 +200,7 @@ void main() {
 
     final firstStore = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     await firstStore.upsert(report);
@@ -195,6 +208,7 @@ void main() {
 
     final reopenedStore = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     final loaded = await reopenedStore.load();
@@ -226,6 +240,7 @@ void main() {
 
     final firstStore = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     await firstStore.upsert(report);
@@ -233,6 +248,7 @@ void main() {
 
     final reopenedStore = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     final loaded = await reopenedStore.load();
@@ -252,6 +268,7 @@ void main() {
 
     final store = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     await store.save([first, second]);
@@ -282,6 +299,7 @@ void main() {
   test('save rolls back all changes when deletion fails', () async {
     final store = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     addTearDown(store.close);
@@ -321,6 +339,7 @@ void main() {
       });
       final store = ReportStore(
         factory: databaseFactoryFfi,
+      vault: _vault,
         databasePath: databasePath,
       );
       await expectLater(store.load(), throwsA(isA<FormatException>()));
@@ -339,7 +358,8 @@ void main() {
     },
   );
 
-  test('migrates legacy SharedPreferences data without deleting it', () async {
+  test('migrates legacy SharedPreferences data, then drops the plain copy',
+      () async {
     final report = _fakeReport();
     final legacyJson = jsonEncode(report.toJson());
     SharedPreferences.setMockInitialValues({
@@ -348,6 +368,7 @@ void main() {
 
     final store = ReportStore(
       factory: databaseFactoryFfi,
+      vault: _vault,
       databasePath: databasePath,
     );
     final loaded = await store.load();
@@ -357,10 +378,9 @@ void main() {
     expect(loaded.single.toJson(), equals(report.toJson()));
 
     final preferences = await SharedPreferences.getInstance();
-    expect(
-      preferences.getStringList('structured_reports'),
-      equals([legacyJson]),
-    );
+    // The report lives encrypted in SQLite; the plain list is removed.
+    expect(preferences.getStringList('structured_reports'), isNull);
+    expect(legacyJson, isNotEmpty);
     expect(
       preferences.getBool('structured_reports_sqlite_migrated_v1'),
       isTrue,

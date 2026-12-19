@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:grupo_sucuarana_app/security/local_vault.dart';
 import 'package:grupo_sucuarana_app/attachment_storage.dart';
 import 'package:grupo_sucuarana_app/image_privacy.dart';
 import 'package:grupo_sucuarana_app/report_attachment.dart';
@@ -10,6 +11,8 @@ import 'package:grupo_sucuarana_app/report_attachment.dart';
 /// image_privacy_test.dart), so arbitrary bytes are accepted as clean.
 Future<CleanedImage> _passThrough(Uint8List bytes) async =>
     CleanedImage(bytes, ImageCleanStatus.clean);
+
+final _vault = LocalVault.withKey(List<int>.filled(32, 7));
 
 void main() {
   late Directory tempDirectory;
@@ -28,6 +31,7 @@ void main() {
   test('deleteReport removes the whole folder of one report only', () async {
     var next = 0;
     final storage = LocalAttachmentStorage(
+      vault: _vault,
       imageCleaner: _passThrough,
       documentsDirectoryProvider: () async => tempDirectory,
       idFactory: () => 'attachment-${next++}',
@@ -58,6 +62,7 @@ void main() {
 
   test('persists image bytes under managed report storage', () async {
     final storage = LocalAttachmentStorage(
+      vault: _vault,
       imageCleaner: _passThrough,
       documentsDirectoryProvider: () async => tempDirectory,
       idFactory: () => 'attachment-001',
@@ -81,7 +86,9 @@ void main() {
 
     final persisted = File(attachment.localPath);
     expect(await persisted.exists(), isTrue);
-    expect(await persisted.readAsBytes(), bytes);
+    final stored = await persisted.readAsBytes();
+    expect(LocalVault.isEncrypted(stored), isTrue);
+    expect(await _vault.decrypt(stored), bytes);
 
     await storage.delete(attachment);
     expect(await persisted.exists(), isFalse);
@@ -89,6 +96,7 @@ void main() {
 
   test('does not delete legacy or unmanaged attachment paths', () async {
     final storage = LocalAttachmentStorage(
+      vault: _vault,
       imageCleaner: _passThrough,
       documentsDirectoryProvider: () async => tempDirectory,
       idFactory: () => 'unused',
@@ -113,6 +121,7 @@ void main() {
 
   test('refuses managed deletion outside app attachment root', () async {
     final storage = LocalAttachmentStorage(
+      vault: _vault,
       imageCleaner: _passThrough,
       documentsDirectoryProvider: () async => tempDirectory,
       idFactory: () => 'unused',

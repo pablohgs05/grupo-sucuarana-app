@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import 'image_privacy.dart';
 import 'report_attachment.dart';
+import 'security/local_vault.dart';
 
 typedef AttachmentDirectoryProvider = Future<Directory> Function();
 typedef AttachmentIdFactory = String Function();
@@ -48,14 +49,19 @@ class LocalAttachmentStorage implements AttachmentStorage {
     AttachmentDirectoryProvider? documentsDirectoryProvider,
     AttachmentIdFactory? idFactory,
     AttachmentImageCleaner? imageCleaner,
+    LocalVault? vault,
   })  : _documentsDirectoryProvider =
             documentsDirectoryProvider ?? getApplicationDocumentsDirectory,
         _idFactory = idFactory ?? const Uuid().v4,
-        _imageCleaner = imageCleaner ?? cleanImageInBackground;
+        _imageCleaner = imageCleaner ?? cleanImageInBackground,
+        _vault = vault ?? LocalVault.device;
 
   final AttachmentDirectoryProvider _documentsDirectoryProvider;
   final AttachmentIdFactory _idFactory;
   final AttachmentImageCleaner _imageCleaner;
+
+  /// Photos are stored encrypted; see [loadAttachmentBytes].
+  final LocalVault _vault;
 
   @override
   Future<ReportAttachment> persistImage({
@@ -80,7 +86,7 @@ class LocalAttachmentStorage implements AttachmentStorage {
             ? '.jpg'
             : _safeExtension(originalName);
     final file = File(p.join(reportDirectory.path, '$id$extension'));
-    await file.writeAsBytes(cleaned.bytes, flush: true);
+    await _writeAtomically(file, await _vault.encrypt(cleaned.bytes));
 
     return ReportAttachment(
       id: id,
@@ -129,6 +135,50 @@ class LocalAttachmentStorage implements AttachmentStorage {
     }
   }
 
+  /// Encrypts photos saved before encryption existed, removing their
+  /// metadata on the way. A photo that cannot be cleaned is still encrypted
+  /// unchanged, so nothing is lost. Safe to run on every start.
+  Future<int> encryptExistingFiles() async {
+    final root = await _managedRoot();
+    if (!await root.exists()) return 0;
+    var migrated = 0;
+    await for (final entity in root.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      if (entity.path.endsWith(_tmpSuffix)) {
+        // Leftover of an interrupted write; the original is untouched.
+        try {
+          await entity.delete();
+        } catch (_) {}
+        continue;
+      }
+      try {
+        final bytes = await entity.readAsBytes();
+        if (LocalVault.isEncrypted(bytes)) continue;
+        final cleaned = await _imageCleaner(bytes);
+        final sealed = await _vault.encrypt(cleaned.bytes);
+        // The report may have been deleted meanwhile: do not bring it back.
+        if (!await entity.exists()) continue;
+        await _writeAtomically(entity, sealed);
+        migrated++;
+      } on VaultKeyUnavailable {
+        rethrow;
+      } catch (_) {
+        // Leave this file as it is and try again on the next start.
+      }
+    }
+    return migrated;
+  }
+
+  static const _tmpSuffix = '.tmp';
+
+  /// Writes to a temporary file and renames it over [target], so a crash
+  /// never leaves a half-written photo in place of a good one.
+  Future<void> _writeAtomically(File target, Uint8List bytes) async {
+    final tmp = File('${target.path}$_tmpSuffix');
+    await tmp.writeAsBytes(bytes, flush: true);
+    await tmp.rename(target.path);
+  }
+
   Future<Directory> _managedRoot() async {
     final documents = await _documentsDirectoryProvider();
     return Directory(
@@ -152,5 +202,21 @@ class LocalAttachmentStorage implements AttachmentStorage {
   String _displayName(String originalName) {
     final name = p.basename(originalName.trim());
     return name.isEmpty ? 'imagem' : name;
+  }
+}
+
+/// Reads a stored attachment, decrypting it. Photos saved before encryption
+/// are read as they are. Returns null when the file is missing or unreadable.
+Future<Uint8List?> loadAttachmentBytes(
+  ReportAttachment attachment, {
+  LocalVault? vault,
+}) async {
+  if (attachment.localPath.trim().isEmpty) return null;
+  try {
+    final file = File(attachment.localPath);
+    if (!await file.exists()) return null;
+    return await (vault ?? LocalVault.device).decrypt(await file.readAsBytes());
+  } catch (_) {
+    return null;
   }
 }

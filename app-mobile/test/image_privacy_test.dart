@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:grupo_sucuarana_app/security/local_vault.dart';
 import 'package:grupo_sucuarana_app/attachment_storage.dart';
 import 'package:grupo_sucuarana_app/image_privacy.dart';
 import 'package:grupo_sucuarana_app/pdf/report_pdf_images.dart';
@@ -28,6 +29,8 @@ Uint8List _photoWithGps({int width = 64, int height = 32}) {
   source.exif.gpsIfd.gpsLongitude = -46.6333;
   return Uint8List.fromList(img.encodeJpg(source, quality: 95));
 }
+
+final _vault = LocalVault.withKey(List<int>.filled(32, 7));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -132,6 +135,7 @@ void main() {
     final directory = await Directory.systemTemp.createTemp('privacy_test_');
     addTearDown(() => directory.delete(recursive: true));
     final storage = LocalAttachmentStorage(
+      vault: _vault,
       documentsDirectoryProvider: () async => directory,
       idFactory: () => 'foto-heic',
     );
@@ -175,6 +179,7 @@ void main() {
     final directory = await Directory.systemTemp.createTemp('privacy_test_');
     addTearDown(() => directory.delete(recursive: true));
     final storage = LocalAttachmentStorage(
+      vault: _vault,
       documentsDirectoryProvider: () async => directory,
       idFactory: () => 'foto-1',
     );
@@ -186,7 +191,8 @@ void main() {
     );
 
     expect(attachment.localPath, endsWith('foto-1.jpg'));
-    final stored = await File(attachment.localPath).readAsBytes();
+    final stored =
+        await _vault.decrypt(await File(attachment.localPath).readAsBytes());
     expect(imageHasMetadata(stored), isFalse);
     expect(img.decodeJpg(stored)!.exif.isEmpty, isTrue);
   });

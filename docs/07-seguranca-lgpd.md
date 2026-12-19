@@ -12,6 +12,18 @@ Este produto pode tratar dados pessoais e informações sensíveis de vítimas, 
 - Definir retenção, eliminação, exportação e resposta a incidentes com a organização.
 - Fazer backup e restauração testados; acesso administrativo deve ser auditável.
 
+## Como o app protege os dados hoje
+
+- Conteúdo dos relatórios e fotos cifrados no aparelho com AES-256-GCM. A chave
+  é gerada no próprio aparelho, fica no Android Keystore e não sai dele.
+- Backup automático do Android desligado: a chave não é copiada, então um
+  backup dos dados seria ilegível de qualquer forma.
+- Fotos sem GPS e sem outros metadados, no anexo e no PDF.
+- Se a chave sumir, o app para e avisa, em vez de criar outra: criar uma nova
+  chave deixaria os relatórios existentes ilegíveis.
+- Limite: desinstalar o app ou limpar os dados apaga a chave e os relatórios.
+  O PDF entregue continua sendo a cópia fora do aparelho.
+
 ## Checklist antes de produção
 
 - [ ] DPIA/avaliação de impacto e inventário de dados aprovados.
