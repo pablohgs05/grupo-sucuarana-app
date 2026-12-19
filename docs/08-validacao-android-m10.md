@@ -114,6 +114,9 @@ Em caso de FAIL, registrar apenas:
 | M10-16 | Reinicialização | Com relatório e anexos salvos, reiniciar o aparelho e abrir o app mantendo modo avião. | Relatório, seção salva e anexos continuam disponíveis. | |
 | M10-17 | Reabertura do PDF | Depois da reinicialização, abrir novamente o preview. | PDF volta a ser gerado com os mesmos dados e anexos. | |
 | M10-18 | Ausência de backend | Permanecer em modo avião durante toda a sessão e editar/salvar/revisar/gerar PDF. | Nenhuma função crítica do MVP depende de backend. | |
+| M10-19 | Foto pela câmera | Em **Conclusão e anexos**, tocar **Tirar foto**, fotografar algo fictício e confirmar. | Foto entra como anexo; ela **não** aparece na galeria nem no Google Fotos. | |
+| M10-20 | Foto sem localização | Com a localização da câmera ligada, anexar uma foto e compartilhar o PDF para o próprio computador. Conferir a imagem com um leitor de EXIF. | Nem o anexo nem o PDF trazem GPS, modelo do aparelho ou data da foto. | |
+| M10-21 | Bloqueio de print | Só na build de release: tentar tirar print e abrir a lista de apps recentes. | Print bloqueado e a prévia do app aparece em branco. Nas builds de teste o print continua liberado. | |
 
 ## Reteste de estabilização offline (APK após PR #52)
 
@@ -191,7 +194,7 @@ oficial aprovado.
 
 M10 pode ser considerado aprovado quando:
 
-1. M10-01 a M10-18 estiverem PASS, exceto itens realmente N/A/BLOCKED com
+1. M10-01 a M10-21 estiverem PASS, exceto itens realmente N/A/BLOCKED com
    justificativa;
 2. não existir perda reproduzível de relatório ou anexo em fechamento, force
    stop ou reinicialização;

@@ -1,23 +1,36 @@
 # Status do projeto
 
-**Atualizado em:** 2026-09-30  
-**Fase:** MVP offline-first executável
+**Atualizado em:** 2026-12-19
+**Fase:** MVP offline-first (M0–M9 prontos), preparando a versão 1.0 para uso real
 
 ## Entregue
 
-- Monorepo com Flutter e Spring Boot.
-- Fluxo Flutter estruturado para relatórios, persistência offline, anexos e exportação PDF.
-- Contrato de sincronização idempotente entre app e API.
-- Endpoint público `GET /api/health` e teste MVC.
-- Configuração por variáveis de ambiente, exemplo sem segredo e MySQL opcional via Docker.
-- Documentação de instalação, desenvolvimento, segurança/LGPD e roadmap.
+- Fluxo offline completo: criar, retomar, revisar e apagar relatórios no SQLite local.
+- Anexos guardados na área privada do app, com legenda e ordem.
+- Fotos pela câmera do app (o original não vai para a galeria) ou pela galeria.
+- Localização (GPS), modelo do aparelho e demais metadados removidos da foto
+  ao anexar e de novo ao montar o PDF.
+- PDF no modelo institucional do cliente, com brasão, pré-visualização,
+  compartilhamento e impressão. PDFs compartilhados são apagados do cache.
+- Nome "Suçuarana Relatórios", ícone e abertura com o brasão.
+- Backup automático do Android desligado (os dados não vão para a conta Google).
+- Bloqueio de print e gravação de tela na build de release (as builds de teste
+  continuam permitindo print para relatar problemas).
+- CI com análise e testes Flutter e testes do backend.
 
-## Ainda não implementado
+## Falta para a 1.0
 
-Autenticação de usuários, armazenamento permanente de relatórios no servidor, migrations de produção e envio binário dos anexos. O servidor atual usa H2 em memória por padrão para facilitar o desenvolvimento local.
+- Identificador definitivo do app (hoje `com.example...`), chave de assinatura
+  própria e build de release assinada.
+- Criptografia do banco e das fotos no aparelho.
+- Senha/digital para abrir o app.
+- Definir o registro oficial em caso de perda do aparelho (por exemplo: o PDF
+  entregue é o registro oficial).
+- Validação em Android real (M10, `docs/08-validacao-android-m10.md`).
 
-## Riscos e decisões pendentes
+## Decisões pendentes do Grupo Suçuarana
 
-- Confirmar com o Grupo Suçuarana os campos obrigatórios, retenção e responsáveis pelo tratamento.
-- Definir identidade visual e política de distribuição Android.
-- Escolher estratégia de migrations antes de ativar o perfil MySQL em produção.
+- Campos obrigatórios, regra de numeração e assinatura de quem preenche.
+- Onde guardar os relatórios fora do aparelho (`docs/11-armazenamento-compartilhado.md`).
+
+O backend (Spring Boot) e a sincronização não fazem parte da 1.0.

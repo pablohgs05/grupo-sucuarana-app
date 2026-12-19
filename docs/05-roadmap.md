@@ -7,7 +7,7 @@
 - [x] Backend executável com endpoint de saúde e teste.
 - [x] Setup Windows, ambiente sem segredos e MySQL local opcional.
 - [ ] Confirmar requisitos pendentes com o Grupo Suçuarana.
-- [ ] Definir identidade visual e receber o logotipo oficial autorizado.
+- [x] Definir identidade visual e receber o logotipo oficial autorizado (brasão no ícone, na abertura e no PDF).
 - [ ] Confirmar campos obrigatórios, regra de numeração e assinatura.
 
 ## MVP offline — marcos incrementais
@@ -24,6 +24,18 @@
 - [x] **M9 — Saída do PDF:** preview, compartilhamento e impressão.
 - [ ] **M10 — Validação Android real offline:** executar e aprovar o checklist de campo no aparelho.
 - [ ] **M11 — Decisão de backend/sync/backup:** reavaliar depois do M10; não faz parte do caminho crítico do MVP offline.
+
+## Preparação da 1.0 para uso real
+
+- [x] Nome visível, ícone e abertura com o brasão.
+- [x] Backup automático do Android desligado.
+- [x] Apagar relatório junto com anexos e PDFs compartilhados.
+- [x] Foto pela câmera do app e remoção de GPS/metadados no anexo e no PDF.
+- [x] Bloqueio de print na build de release.
+- [ ] Identificador definitivo, chave de assinatura e build de release assinada.
+- [ ] Criptografia do banco e das fotos no aparelho.
+- [ ] Senha/digital para abrir o app.
+- [ ] Registro oficial em caso de perda do aparelho.
 
 ## Estado atual do M10
 
