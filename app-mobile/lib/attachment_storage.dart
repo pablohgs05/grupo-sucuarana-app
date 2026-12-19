@@ -13,15 +13,19 @@ typedef AttachmentDirectoryProvider = Future<Directory> Function();
 typedef AttachmentIdFactory = String Function();
 typedef AttachmentImageCleaner = Future<CleanedImage> Function(Uint8List bytes);
 
-/// Removes EXIF/GPS and other metadata off the UI isolate.
+/// Thrown when a picked file is not a JPEG/PNG that the app can clean of
+/// metadata (for example HEIC). Nothing is stored.
+class UnsupportedAttachmentFormat implements Exception {
+  const UnsupportedAttachmentFormat();
+}
+
+/// Removes EXIF/GPS and other metadata, off the UI isolate when needed.
 Future<CleanedImage> cleanImageInBackground(Uint8List bytes) async {
-  // Nothing to remove: keep the picker's bytes untouched (no extra loss).
-  if (!imageHasMetadata(bytes)) return CleanedImage(bytes, cleaned: false);
-  try {
-    return await compute(_cleanInIsolate, bytes);
-  } catch (_) {
-    return CleanedImage(bytes, cleaned: false);
+  // Already clean: keep the picker's bytes untouched (no extra loss).
+  if (!imageHasMetadata(bytes)) {
+    return CleanedImage(bytes, ImageCleanStatus.clean);
   }
+  return compute(_cleanInIsolate, bytes);
 }
 
 CleanedImage _cleanInIsolate(Uint8List bytes) => cleanImageBytes(bytes);
@@ -68,10 +72,13 @@ class LocalAttachmentStorage implements AttachmentStorage {
     // Photos keep no EXIF/GPS: where and with which phone a photo was
     // taken must not travel with the report.
     final cleaned = await _imageCleaner(bytes);
+    if (!cleaned.isClean) throw const UnsupportedAttachmentFormat();
     final id = _safeSegment(_idFactory());
-    final extension = cleaned.cleaned
-        ? (isPngBytes(cleaned.bytes) ? '.png' : '.jpg')
-        : _safeExtension(originalName);
+    final extension = isPngBytes(cleaned.bytes)
+        ? '.png'
+        : isJpegBytes(cleaned.bytes)
+            ? '.jpg'
+            : _safeExtension(originalName);
     final file = File(p.join(reportDirectory.path, '$id$extension'));
     await file.writeAsBytes(cleaned.bytes, flush: true);
 

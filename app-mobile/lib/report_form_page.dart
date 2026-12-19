@@ -1,15 +1,17 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import 'attachment_storage.dart';
 import 'operational_report.dart';
+import 'picker_cache.dart';
 import 'operational/operational_sections.dart';
 import 'report_attachment.dart';
 import 'report_model.dart';
@@ -149,6 +151,11 @@ class _ReportFormPageState extends State<ReportFormPage>
   String? _saveError;
   bool _leaving = false;
   bool _removingAttachment = false;
+  bool _picking = false;
+
+  /// Report waiting for a camera photo. Android may close the app while the
+  /// camera is open; the photo is then recovered when this report reopens.
+  static const _pendingCameraKey = 'pending_camera_report_id';
   Completer<void>? _removalDone;
 
   static const _fields = <String, String>{
@@ -195,6 +202,38 @@ class _ReportFormPageState extends State<ReportFormPage>
     _attachments.addAll(
       report?.attachmentItems ?? const <ReportAttachment>[],
     );
+    if (!kIsWeb && Platform.isAndroid) unawaited(_recoverLostPhoto());
+  }
+
+  Future<void> _recoverLostPhoto() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final pending = preferences.getString(_pendingCameraKey);
+      if (pending == null) {
+        // Never sweep under a pick that the user already started.
+        if (!_picking) await _sweepPickerCache();
+        return;
+      }
+      // A photo taken for another report waits for that report.
+      if (pending != _reportId) return;
+
+      final lost = await _picker.retrieveLostData();
+      final file = lost.file;
+      if (file != null && mounted) {
+        await _storePickedImage(file);
+      }
+      await preferences.remove(_pendingCameraKey);
+      if (!_picking) await _sweepPickerCache();
+    } catch (_) {
+      // Recovery is best effort; the copy stays in the private cache.
+    }
+  }
+
+  Future<void> _sweepPickerCache() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await sweepImagePickerCache(await getTemporaryDirectory());
+    } catch (_) {}
   }
 
   int _restoreStep(Report? report) {
@@ -451,61 +490,70 @@ class _ReportFormPageState extends State<ReportFormPage>
   }
 
   Future<void> _attach(ImageSource source) async {
-    XFile? image;
+    if (_picking) return;
+    setState(() => _picking = true);
+    final camera = source == ImageSource.camera;
+    SharedPreferences? preferences;
     try {
+      if (camera && !kIsWeb && Platform.isAndroid) {
+        preferences = await SharedPreferences.getInstance();
+        await preferences.setString(_pendingCameraKey, _reportId);
+      }
       // The camera writes straight into the app's private cache, so the
       // original photo never lands in the gallery or in a cloud photo backup.
-      image = await _picker.pickImage(
+      final image = await _picker.pickImage(
         source: source,
         maxWidth: 1800,
         maxHeight: 1800,
         imageQuality: 80,
       );
+      await preferences?.remove(_pendingCameraKey);
       if (image == null) return;
+      await _storePickedImage(image);
+    } on UnsupportedError {
+      if (mounted) _message('Anexos não são suportados neste ambiente.');
+    } on PlatformException catch (error) {
+      await preferences?.remove(_pendingCameraKey);
+      if (!mounted || error.code == 'already_active') return;
+      _message(
+        error.code == 'no_available_camera'
+            ? 'Nenhuma câmera disponível neste aparelho.'
+            : camera
+                ? 'Não foi possível abrir a câmera. Verifique a permissão.'
+                : 'Não foi possível abrir a galeria.',
+      );
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
 
+  /// Saves a metadata-free copy as an attachment. The picker's own copy is
+  /// removed only after that succeeded: for a camera photo it is the only
+  /// copy, so a failed save must not destroy it.
+  Future<void> _storePickedImage(XFile image) async {
+    try {
       final attachment = await _attachmentStorage.persistImage(
         reportId: _reportId,
         originalName: image.name,
         bytes: await image.readAsBytes(),
       );
-      if (!mounted) return;
-
-      setState(() => _attachments.add(attachment));
-      _scheduleAutosave(contentChanged: true);
-    } on UnsupportedError {
-      if (mounted) _message('Anexos não são suportados neste ambiente.');
-    } on PlatformException catch (error) {
       if (mounted) {
-        _message(
-          error.code == 'no_available_camera'
-              ? 'Nenhuma câmera disponível neste aparelho.'
-              : source == ImageSource.camera
-                  ? 'Não foi possível abrir a câmera. Verifique a permissão.'
-                  : 'Não foi possível abrir a galeria.',
-        );
+        setState(() => _attachments.add(attachment));
+        _scheduleAutosave(contentChanged: true);
+      } else {
+        // The form closed meanwhile; do not leave an orphan file behind.
+        await _attachmentStorage.delete(attachment);
+        return;
+      }
+      await _sweepPickerCache();
+    } on UnsupportedAttachmentFormat {
+      if (mounted) {
+        _message('Formato de imagem não suportado. Use foto JPG ou PNG.');
       }
     } catch (_) {
       if (mounted) {
         _message('Não foi possível persistir o anexo no dispositivo.');
       }
-    } finally {
-      if (image != null) unawaited(_deletePickerCopy(image.path));
-    }
-  }
-
-  /// The picker leaves a copy of the photo in the app cache; the managed,
-  /// metadata-free copy is the only one that should stay on the device.
-  Future<void> _deletePickerCopy(String path) async {
-    try {
-      final cache = await getTemporaryDirectory();
-      if (!p.isWithin(p.normalize(p.absolute(cache.path)),
-          p.normalize(p.absolute(path)))) {
-        return;
-      }
-      final file = File(path);
-      if (await file.exists()) await file.delete();
-    } catch (_) {
-      // Best effort: the cache is private to the app and purged by Android.
     }
   }
 
@@ -745,7 +793,7 @@ class _ReportFormPageState extends State<ReportFormPage>
                 children: [
                   OutlinedButton.icon(
                     key: const ValueKey('attach-camera'),
-                    onPressed: _removingAttachment
+                    onPressed: _removingAttachment || _picking
                         ? null
                         : () => _attach(ImageSource.camera),
                     icon: const Icon(Icons.photo_camera_outlined),
@@ -753,7 +801,7 @@ class _ReportFormPageState extends State<ReportFormPage>
                   ),
                   OutlinedButton.icon(
                     key: const ValueKey('attach-gallery'),
-                    onPressed: _removingAttachment
+                    onPressed: _removingAttachment || _picking
                         ? null
                         : () => _attach(ImageSource.gallery),
                     icon: const Icon(Icons.photo_library_outlined),

@@ -57,9 +57,17 @@ void main() {
     expect(optimized.lengthInBytes, lessThan(original.lengthInBytes));
   });
 
-  test('não reprocessa arquivos pequenos', () async {
-    final original = Uint8List.fromList(<int>[1, 2, 3, 4]);
+  test('não reprocessa imagens pequenas sem metadados', () async {
+    final original = Uint8List.fromList(
+      img.encodeJpg(img.Image(width: 20, height: 20)),
+    );
     final result = await optimizePdfImage(original);
     expect(identical(result, original), isTrue);
+  });
+
+  test('arquivo que não dá para limpar não entra no PDF', () async {
+    final original = Uint8List.fromList(<int>[1, 2, 3, 4]);
+    final result = await optimizePdfImage(original);
+    expect(result, isEmpty);
   });
 }
