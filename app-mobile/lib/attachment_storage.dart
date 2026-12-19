@@ -1,14 +1,30 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
+import 'image_privacy.dart';
 import 'report_attachment.dart';
 
 typedef AttachmentDirectoryProvider = Future<Directory> Function();
 typedef AttachmentIdFactory = String Function();
+typedef AttachmentImageCleaner = Future<CleanedImage> Function(Uint8List bytes);
+
+/// Removes EXIF/GPS and other metadata off the UI isolate.
+Future<CleanedImage> cleanImageInBackground(Uint8List bytes) async {
+  // Nothing to remove: keep the picker's bytes untouched (no extra loss).
+  if (!imageHasMetadata(bytes)) return CleanedImage(bytes, cleaned: false);
+  try {
+    return await compute(_cleanInIsolate, bytes);
+  } catch (_) {
+    return CleanedImage(bytes, cleaned: false);
+  }
+}
+
+CleanedImage _cleanInIsolate(Uint8List bytes) => cleanImageBytes(bytes);
 
 abstract class AttachmentStorage {
   Future<ReportAttachment> persistImage({
@@ -27,12 +43,15 @@ class LocalAttachmentStorage implements AttachmentStorage {
   LocalAttachmentStorage({
     AttachmentDirectoryProvider? documentsDirectoryProvider,
     AttachmentIdFactory? idFactory,
+    AttachmentImageCleaner? imageCleaner,
   })  : _documentsDirectoryProvider =
             documentsDirectoryProvider ?? getApplicationDocumentsDirectory,
-        _idFactory = idFactory ?? const Uuid().v4;
+        _idFactory = idFactory ?? const Uuid().v4,
+        _imageCleaner = imageCleaner ?? cleanImageInBackground;
 
   final AttachmentDirectoryProvider _documentsDirectoryProvider;
   final AttachmentIdFactory _idFactory;
+  final AttachmentImageCleaner _imageCleaner;
 
   @override
   Future<ReportAttachment> persistImage({
@@ -46,10 +65,15 @@ class LocalAttachmentStorage implements AttachmentStorage {
     );
     await reportDirectory.create(recursive: true);
 
+    // Photos keep no EXIF/GPS: where and with which phone a photo was
+    // taken must not travel with the report.
+    final cleaned = await _imageCleaner(bytes);
     final id = _safeSegment(_idFactory());
-    final extension = _safeExtension(originalName);
+    final extension = cleaned.cleaned
+        ? (isPngBytes(cleaned.bytes) ? '.png' : '.jpg')
+        : _safeExtension(originalName);
     final file = File(p.join(reportDirectory.path, '$id$extension'));
-    await file.writeAsBytes(bytes, flush: true);
+    await file.writeAsBytes(cleaned.bytes, flush: true);
 
     return ReportAttachment(
       id: id,

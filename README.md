@@ -98,7 +98,7 @@ CI (`flutter-coverage`).
 
 ## Status
 
-Fase de fundação executável: o shell Flutter, o endpoint de saúde e os testes mínimos estão prontos. Persistência, formulário, PDF, sincronização e autenticação continuam fora desta etapa. Consulte [STATUS.md](STATUS.md) e o [roadmap](docs/05-roadmap.md).
+Fluxo offline completo (M0–M9) pronto: relatório, anexos, revisão e PDF institucional sem internet. Falta preparar a versão 1.0 para uso real (identificador, assinatura, criptografia, senha) e validar em Android real (M10). O backend e a sincronização ficam para depois da 1.0. Detalhes em [STATUS.md](STATUS.md) e no [roadmap](docs/05-roadmap.md).
 
 ## Critérios de pronto do MVP
 

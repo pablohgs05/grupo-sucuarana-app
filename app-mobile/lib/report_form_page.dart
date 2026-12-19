@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import 'attachment_storage.dart';
@@ -447,14 +450,17 @@ class _ReportFormPageState extends State<ReportFormPage>
     );
   }
 
-  Future<void> _attach() async {
+  Future<void> _attach(ImageSource source) async {
+    XFile? image;
     try {
-      final image = await _picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1800,
-      maxHeight: 1800,
-      imageQuality: 80,
-    );
+      // The camera writes straight into the app's private cache, so the
+      // original photo never lands in the gallery or in a cloud photo backup.
+      image = await _picker.pickImage(
+        source: source,
+        maxWidth: 1800,
+        maxHeight: 1800,
+        imageQuality: 80,
+      );
       if (image == null) return;
 
       final attachment = await _attachmentStorage.persistImage(
@@ -468,10 +474,38 @@ class _ReportFormPageState extends State<ReportFormPage>
       _scheduleAutosave(contentChanged: true);
     } on UnsupportedError {
       if (mounted) _message('Anexos não são suportados neste ambiente.');
+    } on PlatformException catch (error) {
+      if (mounted) {
+        _message(
+          error.code == 'no_available_camera'
+              ? 'Nenhuma câmera disponível neste aparelho.'
+              : source == ImageSource.camera
+                  ? 'Não foi possível abrir a câmera. Verifique a permissão.'
+                  : 'Não foi possível abrir a galeria.',
+        );
+      }
     } catch (_) {
       if (mounted) {
         _message('Não foi possível persistir o anexo no dispositivo.');
       }
+    } finally {
+      if (image != null) unawaited(_deletePickerCopy(image.path));
+    }
+  }
+
+  /// The picker leaves a copy of the photo in the app cache; the managed,
+  /// metadata-free copy is the only one that should stay on the device.
+  Future<void> _deletePickerCopy(String path) async {
+    try {
+      final cache = await getTemporaryDirectory();
+      if (!p.isWithin(p.normalize(p.absolute(cache.path)),
+          p.normalize(p.absolute(path)))) {
+        return;
+      }
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (_) {
+      // Best effort: the cache is private to the app and purged by Android.
     }
   }
 
@@ -705,10 +739,27 @@ class _ReportFormPageState extends State<ReportFormPage>
             const SizedBox(height: 12),
             Align(
               alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: _removingAttachment ? null : _attach,
-                icon: const Icon(Icons.attach_file),
-                label: const Text('Adicionar imagem'),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('attach-camera'),
+                    onPressed: _removingAttachment
+                        ? null
+                        : () => _attach(ImageSource.camera),
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: const Text('Tirar foto'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('attach-gallery'),
+                    onPressed: _removingAttachment
+                        ? null
+                        : () => _attach(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Da galeria'),
+                  ),
+                ],
               ),
             ),
             ..._attachments.asMap().entries.map(
