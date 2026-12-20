@@ -1,0 +1,141 @@
+name: Android Release
+
+# Signed APK for real use. Run by hand (Actions > Android Release > Run
+# workflow) or by pushing a tag like v1.0.0. Needs the four ANDROID_*
+# secrets described in docs/13-assinatura-e-release.md.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-release-apk:
+    name: Build signed release APK
+    # Only reviewed code gets signed: main, or a v* tag.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # Optional approval gate: protect this environment in Settings.
+    environment: release
+
+    defaults:
+      run:
+        working-directory: app-mobile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Tag must match pubspec version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} não bate com version: $version do pubspec.yaml."
+            exit 1
+          fi
+
+      - name: Refuse to build without the release key
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Segredo ANDROID_${name} ausente. Veja docs/13-assinatura-e-release.md."
+              exit 1
+            fi
+          done
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze and test before signing
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Write signing files (runner only, never committed)
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/release.jks
+          {
+            echo "storeFile=release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Check signature and permissions
+        shell: bash
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)
+          "$apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
+          if grep -qi "Android Debug" "$RUNNER_TEMP/certs.txt"; then
+            echo "::error::APK assinado com a chave de debug."
+            exit 1
+          fi
+          # The app works offline: the release must not ask for internet.
+          if "$aapt2" dump permissions "$apk" | grep -q "android.permission.INTERNET"; then
+            echo "::error::A release pede permissão de INTERNET."
+            exit 1
+          fi
+
+      - name: Remove signing files
+        if: always()
+        shell: bash
+        run: rm -f android/release.jks android/key.properties
+
+      - name: Prepare artifact
+        shell: bash
+        run: |
+          version=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          name="sucuarana-relatorios-${version}-${GITHUB_SHA::7}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/$name"
+          (cd "$RUNNER_TEMP" && sha256sum "$name" > "$name.sha256")
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: sucuarana-relatorios-release-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/*.apk
+            ${{ runner.temp }}/*.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
