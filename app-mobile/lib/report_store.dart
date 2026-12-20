@@ -48,6 +48,9 @@ class ReportStore implements ReportRepository {
 
   /// Reports that could not be read in the last [load] (damaged data).
   int lastLoadDamagedCount = 0;
+
+  /// Ids of those reports; [save] never deletes them.
+  final Set<String> _unreadableIds = <String>{};
   Future<Database>? _databaseFuture;
 
   @override
@@ -60,7 +63,9 @@ class ReportStore implements ReportRepository {
     ]);
     final reports = <Report>[];
     var damaged = 0;
-    for (final json in jsons) {
+    _unreadableIds.clear();
+    for (var i = 0; i < jsons.length; i++) {
+      final json = jsons[i];
       try {
         if (json == null) throw const FormatException('undecryptable');
         reports.add(
@@ -70,6 +75,7 @@ class ReportStore implements ReportRepository {
         // One damaged row must not hide every other report. It stays in the
         // database untouched, so nothing is lost if it can be repaired.
         damaged++;
+        _unreadableIds.add(rows[i]['id']! as String);
       }
     }
     lastLoadDamagedCount = damaged;
@@ -92,7 +98,7 @@ class ReportStore implements ReportRepository {
       final storedRows = await transaction.query(_table, columns: const ['id']);
       for (final row in storedRows) {
         final id = row['id']! as String;
-        if (!incomingIds.contains(id)) {
+        if (!incomingIds.contains(id) && !_unreadableIds.contains(id)) {
           await transaction.delete(_table, where: 'id = ?', whereArgs: [id]);
         }
       }

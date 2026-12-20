@@ -38,6 +38,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLabel"] = "Suçuarana Relatórios"
     }
 
     signingConfigs {
@@ -52,6 +53,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Test APKs (debug key, fictitious data only) install as a
+            // separate app, so they can never block or be mistaken for the
+            // signed release, which has a different key.
+            applicationIdSuffix = ".teste"
+            manifestPlaceholders["appLabel"] = "Suçuarana TESTE"
+        }
         release {
             // Without key.properties (a developer's PC) the release build is
             // signed with the debug key and must never be distributed. The

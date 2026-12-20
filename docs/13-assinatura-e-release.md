@@ -50,7 +50,8 @@ Gere o texto em base64 do arquivo:
 
 ```bash
 base64 -w 0 sucuarana-release.jks > jks.txt      # Linux
-certutil -encode sucuarana-release.jks jks.txt   # Windows (apague as linhas BEGIN/END)
+# Windows (PowerShell):
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("sucuarana-release.jks")) | Out-File -Encoding ascii jks.txt
 ```
 
 Em **Settings → Secrets and variables → Actions → New repository secret**
@@ -67,11 +68,20 @@ Apague o `jks.txt` depois de cadastrar.
 
 ## Gerar o APK de release
 
-**Actions → Android Release → Run workflow**, ou crie uma tag `v1.0.0`.
+Antes, suba o `version:` do `pubspec.yaml` (ex.: `1.0.0+3`) e junte isso na
+`main`. Depois, crie a tag `v1.0.0` nesse commit, ou use **Actions → Android
+Release → Run workflow** no ramo `main`. O workflow só roda a partir da
+`main` ou de uma tag `v*`, e a tag precisa bater com o `version:`.
+
+Recomendado: em **Settings → Environments**, crie o ambiente `release` com
+aprovação obrigatória e mova os 4 segredos para ele. Assim nenhuma versão
+assinada sai sem alguém aprovar.
 
 O workflow:
 
+- recusa rodar fora da `main` ou de uma tag `v*` igual ao `version:`;
 - recusa rodar sem os quatro segredos;
+- roda `flutter analyze` e `flutter test` antes de assinar;
 - confere que o APK **não** foi assinado com a chave de debug;
 - confere que o APK **não** pede permissão de internet;
 - apaga os arquivos da chave do runner no fim;
@@ -82,7 +92,10 @@ depois do `+` precisa sempre crescer.
 
 ## Builds de teste
 
-O Android Field Build continua gerando APK **debug** para o M10. Ele é
-assinado com a chave de debug e serve só para dados fictícios. Como o
-identificador mudou, o APK de teste antigo (`com.example...`) aparece como
-outro app. Desinstale-o depois de migrar para o novo.
+O Android Field Build continua gerando APK **debug** para o M10, assinado com
+a chave de debug e só para dados fictícios. Ele se instala como outro app,
+**«Suçuarana TESTE»** (`br.org.sucuarana.relatorios.teste`), ao lado da versão
+oficial, e nunca a substitui. Nunca use dados reais no app de teste.
+
+O APK de teste antigo (`com.example...`) também aparece como outro app.
+Desinstale-o.

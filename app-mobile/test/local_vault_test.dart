@@ -184,9 +184,17 @@ void main() {
         vault: vault,
       );
       final loaded = await reopened.load();
-      await reopened.close();
       expect(loaded.map((r) => r.id), ['r-migracao']);
       expect(reopened.lastLoadDamagedCount, 1);
+      // Saving the visible list must not wipe the damaged row.
+      await reopened.save(loaded);
+      await reopened.close();
+      final raw = await databaseFactoryFfi.openDatabase(path);
+      final ids = (await raw.query('reports', columns: ['id']))
+          .map((r) => r['id'])
+          .toSet();
+      await raw.close();
+      expect(ids, containsAll(<String>['r-migracao', 'r-estragado']));
     });
 
     test('fotos antigas são cifradas e perdem o GPS', () async {
